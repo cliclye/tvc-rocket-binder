@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TVC Rocket V5.7 — Technical Binder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800;1,900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=16">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="#top"><span class="b1">TVC</span><span class="b2">ROCKET</span><span class="sep"></span><span class="b3">V5.7 BINDER</span></a>
+  <nav>
+    <a href="#mechanical">Mechanical</a>
+    <a href="#s-recovery">Ejection Animation</a>
+    <a href="#software">Software</a>
+    <a href="#analysis">Analysis</a>
+    <a href="#iterations">Iterations</a>
+    <a href="#" id="printBtn">Print Version</a>
+  </nav>
+</header>
+
+<!-- ============================ HERO ============================ -->
+<section class="hero" id="top">
+  <div class="eyebrow">THRUST VECTOR CONTROLLED MODEL ROCKET &nbsp;|&nbsp; EASYTVC FLIGHT COMPUTER</div>
+  <h1 class="title">TVC ROCKET V5.7</h1>
+  <div class="hero-stage" id="heroStage">
+    <canvas id="heroCanvas"></canvas>
+    <svg class="callout-lines" id="heroLines"></svg>
+    <div class="callouts" id="heroCallouts"></div>
+    <div class="loading" id="heroLoading">Loading CAD meshes…</div>
+  </div>
+  <div class="hero-controls">
+    <label class="ctl">Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
+    <button class="pill" id="xray">X-ray airframe</button>
+    <button class="pill" id="spin">Auto-rotate</button>
+    <button class="pill" id="heroReset">Reset view</button>
+  </div>
+  <div class="stats">
+    <div><b>964 g</b><span>liftoff mass (V5.5 sim)</span></div>
+    <div><b>1000 mm</b><span>length · 76.2 mm Ø</span></div>
+    <div><b>−6.8 cal</b><span>finless — unstable by design</span></div>
+    <div><b>±6°</b><span>gimbal envelope, 2 axes</span></div>
+    <div><b>18 / 2.2 / 2.0</b><span>KP / KI / KD</span></div>
+    <div><b>40 / 40</b><span>Monte Carlo flights OK</span></div>
+  </div>
+</section>
+
+<!-- ============================ INDEX ============================ -->
+<section class="index wrap">
+  <div class="idx-group" id="idx"></div>
+</section>
+
+<!-- ============================ MECHANICAL ============================ -->
+<div id="mechanical" class="anchor"></div>
+
+<section class="chapter wrap" id="s-airframe">
+  <div class="viz sticky">
+    <div class="station" id="stationMap"></div>
+    <div class="hint">Hover a station to see what lives there. Distances are CAD z, mm up from the motor-tube bottom.</div>
+  </div>
+  <div class="copy">
+    <div class="num">01 · MECHANICAL</div>
+    <h2>Airframe.</h2>
+    <p class="lead">Two Apogee 3.0″ kraft tubes joined by a removable service coupler. No fins: the rocket is deliberately unstable and the gimbal flies it.</p>
+    <h4>Features</h4>
+    <ul class="feat">
+      <li>Apogee 10202 kraft tube, OD 76.2 / ID 74.42 mm
+        <ul><li>Lower tube 472.2 mm (z −5 → 467.2) carries TVC, avionics and battery</li>
+            <li>15 mm tail skirt added in V5.3 so the nozzle ends 2.6 mm <i>inside</i> the tube</li></ul></li>
+      <li>Service coupler, 102 mm, epoxied into the upper tube
+        <ul><li>Two M3×6 buttons into heat-set pads — pull them and the whole upper section lifts off for battery and USB access</li></ul></li>
+      <li>Cut-outs sized by a ±6° sweep + 1.5 mm margin
+        <ul><li>Servo A window 140°–204°, 42.5 × 39 mm; Servo B window 242.6°–292.7°, 33.5 × 31.5 mm</li>
+            <li>LED window, USB-C port, 3 Ø1.5 static ports at z 240, toggle access hole Ø10 at 248°</li></ul></li>
+      <li>Two printed 1010 rail buttons on the 45° line (z 212 and 416), M3×12 into inserts in the sled rings</li>
+      <li>115 mm elliptical nose (V5.5), 1.6 mm wall, plug with a forged ¼″-20 eye bolt</li>
+    </ul>
+    <table class="spec">
+      <tr><th>Length</th><td>1000 mm tip → nozzle</td></tr>
+      <tr><th>Body</th><td>Ø76.2 kraft, 2 sections + coupler</td></tr>
+      <tr><th>Printer / material</th><td>Bambu P1P · PETG · 0.2 mm layers</td></tr>
+      <tr><th>Drilling</th><td>Printed wrap templates (V5.5)</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="chapter wrap" id="s-tvc">
+  <div class="viz sticky">
+    <div class="viewer" id="tvcStage"><canvas id="tvcCanvas"></canvas><div class="loading" id="tvcLoading">Loading gimbal…</div></div>
+    <div class="sliders">
+      <label>Pitch (motor about X) <output id="axOut">0.0°</output><input type="range" id="ax" min="-6.5" max="6.5" step="0.1" value="0"></label>
+      <label>Yaw (inner gimbal about Y) <output id="ayOut">0.0°</output><input type="range" id="ay" min="-6.5" max="6.5" step="0.1" value="0"></label>
+    </div>
+    <div class="readout" id="tvcReadout"></div>
+    <div class="toggle" id="tvcMode">
+      <button class="on" data-m="all">Full mount</button><button data-m="links">Linkage only</button><button data-m="sweep">Sweep ±6°</button>
+    </div>
+  </div>
+  <div class="copy">
+    <div class="num">02 · MECHANICAL</div>
+    <h2>Thrust Vector Mount.</h2>
+    <p class="lead">A two-axis K-9 V8 gimbal rebuilt around measured MG90D servos, driven through printed pushrods. The model on the left is the real V5.7 CAD and the linkage is solved live.</p>
+    <h4>Features</h4>
+    <ul class="feat">
+      <li>Nested gimbal: outer ring fixed to the airframe, inner gimbal on ±Y pivots, motor tube on ±X pivots
+        <ul><li>Pivot centres z 57.2 / 57.4 mm; M3 heat-set inserts in Ø4.0 holes with Ø8 bosses (V5.7)</li></ul></li>
+      <li>Printed pushrods replaced 1 mm music wire (V5.7)
+        <ul><li>V5-14 A: flat bar, printed in t 1.6 / 2.0 / 2.4 / 2.8 — chosen by the measured horn-to-bracket gap (CAD 3.28 → t 2.0)</li>
+            <li>V5-15 B: routed around the curved arm, gap 9.65 / 10.65 / 11.65</li>
+            <li>M2 flat-heads, countersunk Ø2.3 at the horn, Ø1.6 pilot at the far end; 100 % infill, 6 walls</li></ul></li>
+      <li>Servo holders re-cut for the real MG90D (V5.6–5.6c)
+        <ul><li>Ear underside measured 18.3–18.9 mm from the case back (CAD had 15.5)</li>
+            <li>New L-bracket on the motor tube puts link A's hole at the original lever arm</li></ul></li>
+      <li>Links trimmed against the tube wall over the whole ±6.5° envelope; only ≤0.1 mm³ contact left at −6° yaw</li>
+    </ul>
+    <table class="spec">
+      <tr><th>Servos</th><td>2× MG90D, 2.4 kg·cm, 0.08 s/60°</td></tr>
+      <tr><th>Linkage</th><td>9 mm horn → 42 mm lever (0.214)</td></tr>
+      <tr><th>Pulse range</th><td>1250–1750 µs → ±4.7° usable</td></tr>
+      <tr><th>Firmware stop</th><td>6° (Studio)</td></tr>
+      <tr><th>Motor</th><td>29 mm, ribbed printed sleeve V5-10R</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="chapter wrap" id="s-avionics">
+  <div class="viz sticky">
+    <div class="viewer" id="avStage"><canvas id="avCanvas"></canvas><div class="loading" id="avLoading">Loading sled…</div></div>
+    <div class="toggle" id="avMode"><button class="on" data-m="sled">FC sled</button><button data-m="front">Board front</button><button data-m="back">Board back</button><button data-m="xiao">XIAO + cable</button><button data-m="photo">Photos</button></div>
+    <div class="hint">Hover any part on the 3D board for its name and job. Modelled from the two photos below, to ~0.3 mm.</div>
+    <div id="boardPhotos" class="photos hidden"><img class="photo" src="assets/img/easytvc_front.png" alt="EasyTVC front"><img class="photo" src="assets/img/easytvc_board.png" alt="EasyTVC back"></div>
+  </div>
+  <div class="copy">
+    <div class="num">03 · MECHANICAL / ELECTRICAL</div>
+    <h2>Avionics Bay.</h2>
+    <p class="lead">An EasyTVC v0.1 board stands on edge in a two-ring sled, with a XIAO ESP32-C3 riding on the spine as a wireless link to the ground.</p>
+    <h4>Features</h4>
+    <ul class="feat">
+      <li>STM32F405 @ 16 MHz HSE, 1 MB flash
+        <ul><li>BMI088 IMU on SPI1 · BMP280/BME280 baro on I²C · W25Q128 16 MB flash on SPI2 · microSD on SPI3</li></ul></li>
+      <li>Board mounted vertically, terminals to the nose → <code>EASYTVC_NOSE_AXIS = POS_Y</code>
+        <ul><li>Sensor +Z measured out of the component side; +Y inferred from the vendor hwdef (bench-check nose-up)</li></ul></li>
+      <li>FC sled V5-12b: upper pilots moved 0.8 mm (z 276.0 → 275.2) after measuring the board on a printed sled</li>
+      <li>XIAO top cap V5-16: fingers sit 0.2 mm over the board edge, held by one M2×5 — fixes the XIAO sliding out</li>
+      <li>Power: 2S 450 mAh LiPo through an XT30 extension; MTS-101 toggle flipped with a pen through the tube</li>
+    </ul>
+    <table class="spec pins">
+      <tr><th colspan="2">Pin map</th></tr>
+      <tr><td>PWM 1 / 2</td><td>PB0 / PB1 (TIM3) → TVC servos</td></tr>
+      <tr><td>PWM 3 / 4</td><td>PB8 / PB9 (TIM4)</td></tr>
+      <tr><td>Pyro P1 / P2 / P3</td><td>PB2 / PA13 (SWD — avoided) / PC3</td></tr>
+      <tr><td>Continuity</td><td>PB12 / PC4 / PC2</td></tr>
+      <tr><td>LED R/G/B · buzzer</td><td>PB3/PB4/PB5 · PA8</td></tr>
+      <tr><td>USART2 → XIAO</td><td>port pins 2/3/4/7 → 5V, D2, D3, GND</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="chapter wrap" id="s-recovery">
+  <div class="viz sticky">
+    <div class="viewer rec" id="recStage"><canvas id="recCanvas"></canvas>
+      <div class="rec-cap" id="recCap"></div>
+      <div class="rec-hud" id="recHud"></div>
+      <div class="loading" id="recLoading">Loading recovery bay…</div>
+    </div>
+    <div class="rec-controls">
+      <button class="pill solid" id="recPlay">❚❚ Pause</button>
+      <input type="range" id="recScrub" min="0" max="7.5" step="0.01" value="0">
+      <div class="toggle" id="recSpeed"><button data-s="0.35">Slow</button><button class="on" data-s="1">1×</button></div>
+    </div>
+    <div class="rec-steps" id="recSteps"></div>
+    <div class="calc">
+      <div class="calc-h">Ejection pressure → piston force <span style="color:#868ca6;text-transform:none;letter-spacing:0;font-weight:500">(also drives the animation)</span></div>
+      <label>Chamber pressure <output id="psiOut">10 psi</output><input type="range" id="psi" min="4" max="20" step="0.5" value="10"></label>
+      <div class="calc-r" id="ejectOut"></div>
+    </div>
+  </div>
+  <div class="copy">
+    <div class="num">04 · MECHANICAL</div>
+    <h2>Recovery.</h2>
+    <div class="num" style="margin:-2px 0 10px;color:#6a4cff">▶ ANIMATED EJECTION SEQUENCE — LEFT</div>
+    <p class="lead">A BPS.space-style pyro piston replaces the V4 spring-and-latch: charges fire into a sealed chamber below a printed piston that pushes the chute and nose out.</p>
+    <h4>Features</h4>
+    <ul class="feat">
+      <li>Coupler bulkhead from Joe Barnard's "Piston Ejection Parts – 74 mm" (Thingiverse 3032857, CC-BY)
+        <ul><li>Ø72 × 25 cup, two charge wells at y ±18, ¼″ U-bolt, radial holes drilled Ø4.0 for inserts</li></ul></li>
+      <li>One-piece printed piston V5-04: 74.0 OD × 102, 1.4 wall, ribbed 4 mm cap, Ø5 cord hole sealed with RTV</li>
+      <li>Chute packed to fill the bore (Ø64 × 76) inside Nomex; Kevlar runs alongside at r 34.8</li>
+      <li>Well A → P1 (main); well B → P3 backup, ~25 % larger, ~1.5 s later</li>
+      <li>Why the change: the V4 latch horn pushed the pin sideways and needed 10.5 mm of drop from a 9 mm horn</li>
+    </ul>
+    <img class="photo" style="margin-top:22px" src="assets/img/v5_recovery_bay_cutaway.png" alt="V5 recovery bay cutaway render (Fusion)">
+    <div class="warn"><b>Safety gate.</b> <code>EASYTVC_PYRO_OUTPUTS_COMPILED_IN = 0</code>. Pyro stays compiled out until P1/P3 have arming + continuity logic and a dummy-load bench test on the real board.</div>
+  </div>
+</section>
+
+<!-- ============================ SOFTWARE ============================ -->
+<div id="software" class="anchor"></div>
+
+<section class="chapter wrap" id="s-arch">
+  <div class="viz sticky"><div id="archDiagram" class="diagram"></div><div class="hint">Click a block for details.</div><div class="readout" id="archInfo"></div></div>
+  <div class="copy">
+    <div class="num">05 · SOFTWARE</div>
+    <h2>Flight Firmware.</h2>
+    <p class="lead">Bare-metal C on the STM32F405, written from scratch with a portable core so the exact same controller runs in the Mac simulator.</p>
+    <h4>Features</h4>
+    <ul class="feat">
+      <li>Portable core (attitude, PID, controller, flight FSM) tested on the host and cross-compiled with Arm GNU 14.3
+        <ul><li>C suites pass under AddressSanitizer + UBSan: CRC corruption, timer wrap, NaN inputs, stale samples, anti-windup</li></ul></li>
+      <li>Three images: <code>easytvc_bench</code>, <code>easytvc_flight</code>, sensor-test; flashed over USB DFU with byte-for-byte read-back</li>
+      <li>Pad arming is automatic: still + vertical (&lt;10°) for 3 s → solid green; tip past 20° → disarm</li>
+      <li>Refuses to arm without an SD card — no data means nothing learned</li>
+      <li>Telemetry on USART2 at 115200 through a non-blocking 512-byte ring, so a slow radio can never stall the loop</li>
+    </ul>
+    <div class="git" id="gitLog"></div>
+  </div>
+</section>
+
+<section class="chapter wrap" id="s-fsm">
+  <div class="viz sticky"><div id="fsmDiagram" class="diagram"></div><div class="readout" id="fsmInfo"></div></div>
+  <div class="copy">
+    <div class="num">06 · SOFTWARE</div>
+    <h2>Flight State Machine.</h2>
+    <p class="lead">Seven states plus FAULT. Every transition is a pure function of sensor input and time, so it is unit-tested without hardware.</p>
+    <ul class="feat">
+      <li>Launch: |a| ≥ 1.8 g and axial ≥ 0.9 g for 40 ms. Lowered from 2.5 g because the F15 only crosses 2.5 g at its brief peak — at 2.5 g, 11/40 sim flights never detected launch</li>
+      <li>TVC enables 80 ms after launch, only during BOOST, and gives up past 25° tilt</li>
+      <li>On the pad a bad sample <i>disarms</i> rather than latching FAULT; in flight, garbage numbers fault at once and unhealthy sensors only after a grace time</li>
+      <li>Apogee: vertical speed ≤ 0 after the minimum time, or the failsafe timer (CHUTE_BACKUP_MS 5800)</li>
+    </ul>
+  </div>
+</section>
+
+<section class="chapter wrap full" id="s-code">
+  <div class="copy wide">
+    <div class="num">07 · SOFTWARE</div>
+    <h2>Source.</h2>
+    <p class="lead">The flight-critical files, straight from <code>EasyTVC-Firmware/Core</code>.</p>
+    <div class="tabs" id="codeTabs"></div>
+    <pre class="code" id="codeView"></pre>
+  </div>
+</section>
+
+<section class="chapter wrap full" id="s-pid">
+  <div class="copy wide">
+    <div class="num">08 · CONTROLS</div>
+    <h2>Control Loop Sandbox.</h2>
+    <p class="lead">The firmware's PID (<code>pid.c</code>, ported line for line: filtered derivative, clamped integrator with saturation-aware anti-windup, slew limit) closing the loop on a single-plane model of the V5.5 rocket on an F15. Change the gains and fly.</p>
+    <div class="sim">
+      <div class="sim-controls">
+        <div class="presets" id="presets"></div>
+        <label>KP <output id="kpO"></output><input type="range" id="kp" min="0" max="40" step="0.5"></label>
+        <label>KI <output id="kiO"></output><input type="range" id="ki" min="0" max="8" step="0.1"></label>
+        <label>KD <output id="kdO"></output><input type="range" id="kd" min="0" max="6" step="0.1"></label>
+        <label>Rate limit (travel/s) <output id="rlO"></output><input type="range" id="rl" min="2" max="60" step="1"></label>
+        <label>Wind gust (m/s) <output id="windO"></output><input type="range" id="wind" min="0" max="10" step="0.5"></label>
+        <label>Thrust misalignment (°) <output id="misO"></output><input type="range" id="mis" min="0" max="2" step="0.1"></label>
+        <label>Gimbal authority <output id="authO"></output><input type="range" id="auth" min="0.4" max="1.4" step="0.05"></label>
+        <div class="btnrow"><button class="pill solid" id="simRun">▶ Replay flight</button><button class="pill" id="simSeed">New gusts</button></div>
+      </div>
+      <div class="sim-view">
+        <canvas id="simRocket" width="220" height="420"></canvas>
+        <div class="sim-plots"><canvas id="simPlot" width="900" height="420"></canvas>
+          <div class="metrics" id="simMetrics"></div></div>
+      </div>
+    </div>
+    <p class="note">Model: I = 0.089 kg·m², pivot 0.379 m aft of CG, CP 0.52 m ahead of CG, measured-shape F15 curve, MG90D slew + 50 Hz servo frames, 200 Hz control. A teaching model, not Studio's 6-DOF — the binder's flight numbers come from Studio and OpenRocket.</p>
+  </div>
+</section>
+
+<!-- ============================ ANALYSIS ============================ -->
+<div id="analysis" class="anchor"></div>
+
+<section class="chapter wrap full" id="s-traj">
+  <div class="copy wide">
+    <div class="num">09 · ANALYSIS</div>
+    <h2>Flight Profile.</h2>
+    <p class="lead">F15-0 from a 1 m guide in calm air. Hover the chart; bands show the firmware state the board would be in.</p>
+    <canvas id="trajPlot" class="chart" width="1100" height="380"></canvas>
+    <div class="kpis">
+      <div><b>0.29 s</b><span>liftoff (thrust &gt; weight)</span></div>
+      <div><b>5.2 m/s</b><span>off a 1 m guide</span></div>
+      <div><b>3.45 s</b><span>burnout, ~40 m, 23 m/s</span></div>
+      <div><b>64–70 m</b><span>OpenRocket apogee (5.3–5.7 s)</span></div>
+      <div><b>6.3 m/s</b><span>descent, 30″ nylon</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="chapter wrap full" id="s-motor">
+  <div class="copy wide">
+    <div class="num">10 · ANALYSIS</div>
+    <h2>Motor Trade Study.</h2>
+    <p class="lead">The blocker: Estes rates the F15-0 for 539 g max liftoff; V5 is ~904–964 g. 40 29 mm motors were flown on the same airframe in OpenRocket. Point size = burn time.</p>
+    <div class="filters" id="motorFilters"></div>
+    <canvas id="motorPlot" class="chart" width="1100" height="460"></canvas>
+    <div class="tablewrap"><table class="data" id="motorTable"></table></div>
+  </div>
+</section>
+
+<section class="chapter wrap" id="s-mass">
+  <div class="viz sticky"><div id="cgDiagram" class="diagram"></div>
+    <div class="toggle" id="verToggle"><button data-v="0">V5.1</button><button data-v="1">V5.3</button><button class="on" data-v="2">V5.5</button></div>
+    <div class="readout" id="cgInfo"></div></div>
+  <div class="copy">
+    <div class="num">11 · ANALYSIS</div>
+    <h2>Mass &amp; Stability.</h2>
+    <p class="lead">Finless means the centre of pressure sits near the nose, ~7 calibers ahead of the CG. The gimbal, 380 mm behind the CG, is the only thing holding the rocket straight.</p>
+    <div id="massBars" class="bars"></div>
+    <h4>Robustness (Studio, 30 seeds, 3 m/s wind)</h4>
+    <ul class="feat">
+      <li>Inertia ±30 %, authority +40 %, 3× sensor noise, slow servo, backlash: all fine on F15 and F26FJ</li>
+      <li>F26FJ with 40 % <i>less</i> gimbal authority leans up to 12° in gusts → measure the real gimbal throw first</li>
+      <li>EasyTVC 6-DOF Monte Carlo (100 each): wind 0–3 m/s 100/100 · 0–6 m/s 100/100 · 0–9 m/s 79/100 (misses = landing &gt;9 m/s from drift, never loss of control)</li>
+    </ul>
+    <div id="windBars" class="bars"></div>
+  </div>
+</section>
+
+<!-- ============================ ITERATIONS ============================ -->
+<div id="iterations" class="anchor"></div>
+
+<section class="chapter wrap full" id="s-iter">
+  <div class="copy wide">
+    <div class="num">12 · PROTOTYPING</div>
+    <h2>Iterations.</h2>
+    <p class="lead">Fifteen days, eleven revisions. Click a version.</p>
+    <div class="timeline" id="timeline"></div>
+    <div class="iter-detail" id="iterDetail"></div>
+  </div>
+</section>
+
+<section class="chapter wrap full" id="s-open">
+  <div class="copy wide">
+    <div class="num">13 · READINESS</div>
+    <h2>Before First Flight.</h2>
+    <p class="lead">Open items from the V5.5–V5.7 reviews. Tick them off as they close — the list is saved in this browser.</p>
+    <div id="checklist" class="checklist"></div>
+    <p class="note">Planned venue: Washington Aerospace Club, 60 Acres Park, Redmond — 2nd Saturday, November to May. Follow the NAR safety code, the motor's max-liftoff rating and club rules.</p>
+  </div>
+</section>
+
+<footer class="foot wrap">TVC Rocket · technical binder generated from ~/Rocket (CAD V5.7, EasyTVC-Firmware, OpenRocket, build notes) · Nov 2026</footer>
+
+<div class="tooltip" id="tip"></div>
+<script type="module" src="js/main.js?v=16"></script>
+</body>
+</html>

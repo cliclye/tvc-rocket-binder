@@ -1,0 +1,24 @@
+2026-11-16|Servo centre and servo test images, silent bench power-up, Bluetooth auto-connect
+2026-11-10|fixes and changes, fable 5.2
+2026-11-02|Wireless ground link, Live dashboard, radio settings, pyro test, TVC robustness fix
+2026-10-16|Better default gains, clearer Studio layout, shopping list
+2026-10-15|Cleanup and timing optimization (no feature changes)
+2026-10-14|First working hardware run: SD, watchdog, LED and IMU setup fixes; SD library and 3D replay
+2026-10-14|Sensor test image with full SD logging and interactive sensor charts
+2026-10-14|Roll compensation in the TVC controller, roll physics, full-screen flight view
+2026-10-14|Sim fidelity upgrades and manual TVC joystick
+2026-10-13|Studio: terminal UI theme (now the default)
+2026-10-13|Studio: dark mode (Light / Dark / System)
+2026-10-13|Studio: one-click install, LED brightness, gimbal merged into the 3D sim
+2026-10-13|Dim the status LED (EASYTVC_LED_BRIGHTNESS_PCT, default 30 %)
+2026-10-13|Fix DFU detection on the real board; ignore flash backups
+2026-10-13|Studio: 3D flight sim, mm rocket model, TVC gimbal view
+2026-10-13|Firmware: LED polarity, robust pad arming, gains from the rocket model
+2026-10-12|EasyTVC Studio: native Mac app with rocket setup, build/flash, live board, checklist, flight logs
+2026-10-12|Make the firmware flyable: pad arming, bench/flight images, chute servo, session logging
+2026-10-09|Fix hardware drivers, clock tree, SD logging; wire up monitor-only flight loop
+2026-10-08|Optimize for maximum performance with downsampling
+2026-09-30|Switch from flash to SD card telemetry logging
+2026-09-30|Add flash memory telemetry logging system
+2026-09-29|Firmware Update
+2026-09-28|Initial commit for tvcFirmware
