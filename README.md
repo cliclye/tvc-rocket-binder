@@ -2,7 +2,7 @@
 
 An interactive technical binder for a finless, thrust-vector-controlled model rocket flown by an EasyTVC v0.1 flight computer.
 
-**Live site:** see the Vercel link in the repo's About panel.
+**Live site:** https://tvc-rocket-binder.vercel.app
 
 ## What's inside
 - **3D hero model** built from the real V5.7 Fusion CAD meshes (gimbal, servos, printed pushrods, motor tube, FC sled), with exploded and x-ray views.
