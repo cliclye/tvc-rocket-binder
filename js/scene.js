@@ -384,18 +384,19 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       const plume = axisW.clone().negate().applyAxisAngle(new THREE.Vector3(0, 0, 1), gim * Math.PI / 180 * 1.6).applyAxisAngle(new THREE.Vector3(1, 0, 0), gim2 * Math.PI / 180 * 1.6);
       if (ts > -0.15 && thr > 0.5 || (ts > -0.15 && ts < 0.3)) {
         const k = ts < 0.3 ? Math.max(.25, (ts + .15) / .45) : Math.min(1.2, thr / 15);
-        emit(fire, Math.round(70 * k), nozW, plume, 2600 * k + 400, 160, .32, 'f');
-        emit(smoke, Math.round((alt < 3 ? 22 : 8) * k), nozW, plume, 900 * k, 380, alt < 3 ? 3.2 : 2.4, 's');
+        emit(fire, Math.round(4200 * k * dt), nozW, plume, 2600 * k + 400, 160, .32, 'f');
+        emit(smoke, Math.round((alt < 3 ? 1300 : 480) * k * dt), nozW, plume, 900 * k, 380, alt < 3 ? 3.2 : 2.4, 's');
         nozzleLight.position.copy(nozW).addScaledVector(plume, 160); nozzleLight.intensity = (2.2e6 + Math.random() * 1.2e6) * k;
         shake = Math.max(shake, (ts < 1.2 ? 16 : 7) * Math.min(1, k));
       } else nozzleLight.intensity *= .85;
-      if (ts > -0.1 && ts < 0.6 && alt < .5) emit(smoke, 26, new THREE.Vector3(nozW.x, -505, nozW.z), new THREE.Vector3(0, .05, 0), 0, 2400, 2.6, 's');  // ground billow
+      if (ts > -0.1 && ts < 0.6 && alt < .5) emit(smoke, Math.round(1500 * dt), new THREE.Vector3(nozW.x, -505, nozW.z), new THREE.Vector3(0, .05, 0), 0, 2400, 2.6, 's');  // ground billow
       // camera: swing to a low side shot, then chase the rocket
       const tgt = new THREE.Vector3(0, Math.max(0, alt * 1000 - 200) + 120, 0);
       const camWant = new THREE.Vector3(1250 + Math.min(alt, 30) * 40, -260 + Math.max(0, alt * 1000 - 600), 2300 + Math.min(alt, 40) * 90);
       const follow = ts < 4.6 ? 1 : Math.max(0, 1 - (ts - 4.6) * .7);
       if (follow < 1) { tgt.y = state.frozenY ?? tgt.y; camWant.y = state.frozenCY ?? camWant.y; } else { state.frozenY = tgt.y; state.frozenCY = camWant.y; }
-      controls.target.lerp(tgt, .14); camera.position.lerp(camWant, ts < 0 ? .05 : .14);
+      const lk = ts < 0.25 ? 1 - Math.exp(-dt * 3.2) : 1;   // smooth swing, then locked chase
+      controls.target.lerp(tgt, lk); camera.position.lerp(camWant, lk);
       shake *= .9; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake;
       onLaunch && onLaunch({ t, ts, alt, vel, thr, st, gim: Math.hypot(gim, gim2), count: t >= 1.1 && t < T_IGN ? Math.ceil(T_IGN - t) : 0 });
       if (t >= T_END) { // reset and re-assemble
