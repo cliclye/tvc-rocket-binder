@@ -1,7 +1,7 @@
-import { initHero, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=18';
-import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=18';
-import { initFX } from './fx.js?v=18';
-import { initGame } from './game.js?v=18';
+import { initHero, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=19';
+import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=19';
+import { initFX } from './fx.js?v=19';
+import { initGame } from './game.js?v=19';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];

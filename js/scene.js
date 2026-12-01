@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { buildEasyTVC, buildBattery } from './board.js?v=18';
+import { buildEasyTVC, buildBattery } from './board.js?v=19';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { runTrajectory } from './sim.js?v=18';
+import { runTrajectory } from './sim.js?v=19';
 
 const D2R = Math.PI / 180;
 const loader = new STLLoader();
@@ -210,12 +210,12 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     patch.rotation.x = -Math.PI / 2; patch.position.y = GROUND + 2; patch.receiveShadow = true; scene.add(patch); }
   // distant tree line
   { const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const g = c.getContext('2d');
-    g.fillStyle = '#3c5232'; g.beginPath(); g.moveTo(0, 256);
-    for (let x = 0; x <= 2048; x += 8) g.lineTo(x, 120 - Math.abs(Math.sin(x * .013) * 40 + Math.sin(x * .051) * 22 + Math.sin(x * .2) * 6));
+    g.fillStyle = '#7d9077'; g.beginPath(); g.moveTo(0, 256);
+    for (let x = 0; x <= 2048; x += 4) g.lineTo(x, 150 - (Math.sin(x * .004) * 26 + Math.sin(x * .017) * 14 + Math.sin(x * .061) * 6 + Math.sin(x * .23) * 2.5 + 26));
     g.lineTo(2048, 256); g.fill();
     const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.x = 10; t.colorSpace = THREE.SRGBColorSpace;
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(260000, 260000, 26000, 96, 1, true), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.BackSide, fog: true }));
-    ring.position.y = GROUND + 13000 - 2000; scene.add(ring); }
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(300000, 300000, 16000, 96, 1, true), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.BackSide, fog: true }));
+    ring.position.y = GROUND + 8000 - 1500; scene.add(ring); }
   // clouds
   { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
     for (let i = 0; i < 26; i++) { const x = 40 + Math.random() * 176, y = 60 + Math.random() * 30, r = 18 + Math.random() * 30; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
@@ -230,7 +230,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5, foot = new THREE.Vector3(Math.cos(a) * 520, GROUND, Math.sin(a) * 520), top = new THREE.Vector3(Math.cos(a) * 40, -560, Math.sin(a) * 40);
       const L = foot.distanceTo(top), leg = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, L, 10), dark);
       leg.position.copy(foot).add(top).multiplyScalar(.5); leg.lookAt(top); leg.rotateX(Math.PI / 2); leg.castShadow = true; pad.add(leg); }
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(25.4, 1000, 25.4), mat(0xc9cdd2, { metalness: .8, roughness: .3 })); rail.position.set(42, -11, -42); rail.castShadow = true; pad.add(rail);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(25.4, 1000, 25.4), mat(0xd3d7dc, { metalness: .25, roughness: .45 })); rail.position.set(42, -11, -42); rail.castShadow = true; pad.add(rail);
     const slot = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1000, 26), mat(0x2a2d33)); slot.position.set(42 - 9.7, -11, -42 + 9.7); slot.rotation.y = Math.PI / 4; pad.add(slot);
     const lead = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-20, -500, 30), new THREE.Vector3(-200, -700, 300), new THREE.Vector3(-600, GROUND + 6, 900), new THREE.Vector3(-4000, GROUND + 6, 9000)]), 60, 3, 6), mat(0x1a1a1a)); pad.add(lead); }
 
@@ -331,11 +331,14 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     const P = { x: new Float32Array(N), y: new Float32Array(N), z: new Float32Array(N), vx: new Float32Array(N), vy: new Float32Array(N), vz: new Float32Array(N), t: new Float32Array(N), life: new Float32Array(N), s0: new Float32Array(N), s1: new Float32Array(N), a0: new Float32Array(N), alive: new Uint8Array(N) };
     let cursor = 0, carry = 0;
     return {
-      m, emit(rate, dt, o, d, spd, spread, life, s0, s1, a0) {
+      m, emit(rate, dt, o, d, spd, spread, life, s0, s1, a0, po) {
         carry += rate * dt; let n = Math.floor(carry); carry -= n;
-        while (n-- > 0) { const i = cursor; cursor = (cursor + 1) % N; const r = () => Math.random() * 2 - 1, k = .7 + Math.random() * .6;
-          P.alive[i] = 1; P.t[i] = 0; P.life[i] = life * (.7 + Math.random() * .6); P.x[i] = o.x + r() * 10; P.y[i] = o.y + r() * 10; P.z[i] = o.z + r() * 10;
-          P.vx[i] = d.x * spd * k + r() * spread; P.vy[i] = d.y * spd * k + r() * spread; P.vz[i] = d.z * spd * k + r() * spread;
+        while (n-- > 0) { const i = cursor; cursor = (cursor + 1) % N; const r = () => Math.random() * 2 - 1, k = .7 + Math.random() * .6, u = Math.random(), age = (1 - u) * dt;
+          const ox = po ? po.x + (o.x - po.x) * u : o.x, oy = po ? po.y + (o.y - po.y) * u : o.y, oz = po ? po.z + (o.z - po.z) * u : o.z;
+          const g2 = () => (r() + r() + r()) * .577;   // rounder, cloud-like spread (no cube-shaped puffs)
+          P.vx[i] = d.x * spd * k + g2() * spread; P.vy[i] = d.y * spd * k + g2() * spread; P.vz[i] = d.z * spd * k + g2() * spread;
+          P.alive[i] = 1; P.t[i] = age; P.life[i] = life * (.7 + Math.random() * .6);
+          P.x[i] = ox + r() * 10 + P.vx[i] * age; P.y[i] = oy + r() * 10 + P.vy[i] * age; P.z[i] = oz + r() * 10 + P.vz[i] * age;
           P.s0[i] = s0 * (.8 + Math.random() * .4); P.s1[i] = s1 * (.8 + Math.random() * .5); P.a0[i] = a0; }
       },
       step(dt, wind, drag, buoy, colFn) {
@@ -350,9 +353,9 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       clear() { P.alive.fill(0); g.setDrawRange(0, 0); },
     };
   }
-  const smoke = particles(3200, false), fire = particles(500, true);
-  const smokeCol = (k, col, j) => { const c = .93 - .12 * k; col[j] = c; col[j + 1] = c; col[j + 2] = c * 1.01; return Math.min(1, k * 8) * (1 - k) ** 1.4; };
-  const fireCol = (k, col, j) => { col[j] = 1; col[j + 1] = .78 - .45 * k; col[j + 2] = .35 - .3 * k; return 1 - k; };
+  const smoke = particles(3600, false), fire = particles(700, false);
+  const smokeCol = (k, col, j) => { const c = .9 - .14 * k; col[j] = c; col[j + 1] = c; col[j + 2] = c * 1.01; return Math.min(1, k * 8) * (1 - k) ** 1.4; };
+  const fireCol = (k, col, j) => { col[j] = 1; col[j + 1] = .8 - .42 * k; col[j + 2] = .38 - .3 * k; return .95 * (1 - k * k); };
   const flame = new THREE.PointLight(0xff9a40, 0, 3000, 1.6); scene.add(flame);
 
   /* ---------- state + real trajectory ---------- */
@@ -364,11 +367,11 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
   const HOME_CAM = new THREE.Vector3(1250, -330, 1950), HOME_TGT = new THREE.Vector3(0, -60, 0);
   camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT);
   controls.maxPolarAngle = Math.PI * .56; controls.minDistance = 700; controls.maxDistance = 9000; controls.update();
-  const SPECT = new THREE.Vector3(-8200, GROUND + 1650, 12400);      // a spectator 15 m back, eye height
+  const SPECT = new THREE.Vector3(-17000, GROUND + 1650, 27000);     // a spectator ~32 m back (outside the safe distance), eye height
   const T_ARM = 3.0;                                                  // firmware: 3 s still + vertical → ARMED
   const WIND = 1500;                                                  // 1.5 m/s light breeze (+x)
   window.__hero = { state, camera, controls, tilt };
-  const tmp = new THREE.Vector3(), nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), q = new THREE.Quaternion(), down = new THREE.Vector3();
+  const v2 = new THREE.Vector2(), tmp = new THREE.Vector3(), prevNoz = new THREE.Vector3(), nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), q = new THREE.Quaternion(), down = new THREE.Vector3();
   let lastNow = performance.now(), drift = 0, ejectT = -1, landT = -1, fovNow = 30;
   const smooth = (cur, want, rate, dt) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
 
@@ -380,6 +383,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     smoke.clear(); fire.clear(); flame.intensity = 0;
     camera.fov = fovNow = 30; camera.updateProjectionMatrix();
     camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT); controls.enabled = true;
+    controls.maxDistance = 9000; controls.maxPolarAngle = Math.PI * .56;
   }
 
   v.onFrame(now => {
@@ -394,7 +398,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     if (state.launch >= 0) {
       dt = rdt * state.speed;
       const t = state.launch += dt, ts = t - T_ARM;            // ts: time since ignition
-      controls.enabled = false;
+      controls.enabled = false; controls.maxDistance = Infinity; controls.maxPolarAngle = Math.PI - .01;   // spectator looks UP at a 57 m flight
       let st = t < T_ARM ? 'ARMING' : 'ARMED', alt = 0, vel = 0, thr = 0, tiltDeg = 0, note = '';
       if (ts >= 0) { const s = sample(ts); alt = Math.max(0, s.h); vel = s.v; thr = s.F;
         st = ts < .29 ? 'IGNITION' : ts < 3.45 ? 'BOOST' : ts < T_APO ? 'COAST' : alt > .05 && ts < T_LAND ? 'DESCENT' : 'LANDED'; }
@@ -438,17 +442,17 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
         // Kevlar: U-bolt → out of the tube → piston knot → nose eye → confluence
         const pts = [new THREE.Vector3(0, 0, 519), new THREE.Vector3(8, 0, 880), new THREE.Vector3(30, 10, 621 + groups.piston.position.z), new THREE.Vector3(-20, 0, 822 + groups.nose.position.z - 30), new THREE.Vector3(0, 0, Math.max(conf, 822 + groups.nose.position.z))];
         const cv = new THREE.CatmullRomCurve3(pts).getPoints(47), ca = cordG.attributes.position.array; cv.forEach((p, i) => { ca[i * 3] = p.x; ca[i * 3 + 1] = p.y; ca[i * 3 + 2] = p.z; }); cordG.attributes.position.needsUpdate = true;
-        if (k < .25) { tmp.set(0, 0, 840); cad.localToWorld(tmp); smoke.emit(900, dt, tmp, down.set(0, 1, 0), 1200, 700, 2.2, 160, 900, .55); }
+        if (k < .25) { tmp.set(0, 0, 840); cad.localToWorld(tmp); smoke.emit(1300, dt, tmp, down.set(0, 1, 0), 900, 1000, 2.6, 120, 820, .26); }
         note = k < 1.4 ? 'P1 FIRED · NOSE OFF · CHUTE OUT' : '';
       }
       // motor: flame + smoke from the nozzle, forward-vent puff at burnout
       root.updateMatrixWorld(true);
-      nozW.set(0, 0, -505); root.localToWorld(nozW);
+      prevNoz.copy(nozW); nozW.set(0, 0, -505); root.localToWorld(nozW); if (ts < 0) prevNoz.copy(nozW);
       axisW.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(q)).normalize();
       if (ts > -.05 && thr > .3) {
         const k = Math.min(1.3, thr / 14), d = axisW.clone().negate();
-        fire.emit(900 * k, dt, nozW, d, 2400 + 600 * k, 120, .09, 70, 30, .9);
-        smoke.emit((alt < 1.5 ? 520 : 260) * k, dt, nozW, d, 900, 260, alt < 1.5 ? 5 : 6.5, 90, 1100, .5);
+        fire.emit(1500 * k, dt, nozW, d, 2600 + 600 * k, 110, .07, 95, 40, 1, prevNoz);
+        smoke.emit((alt < 1.5 ? 560 : 320) * k, dt, nozW, d, 900, 240, alt < 1.5 ? 5 : 6.5, 150, 1300, .42, prevNoz);
         flame.position.copy(nozW).addScaledVector(d, 120); flame.intensity = (5e5 + Math.random() * 2e5) * k;
       } else flame.intensity = 0;
       if (ts > 3.4 && ts < 3.6) { tmp.set(0, 0, -400); cad.localToWorld(tmp); smoke.emit(500, dt, tmp, down.set(0, -.2, 0), 300, 500, 2.5, 120, 600, .45); note = 'BURNOUT · F15-0 FORWARD VENT'; }
@@ -458,16 +462,18 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       const camK = Math.min(1, t / 2.6), ce = camK * camK * (3 - 2 * camK);
       const want = HOME_CAM.clone().lerp(SPECT, ce);
       camera.position.copy(want);
-      const focus = new THREE.Vector3(drift, y + (ejectT >= 0 ? 1100 : 0), 0);
-      if (landT >= 0) focus.y = GROUND + 300;
-      controls.target.set(smooth(controls.target.x, focus.x, 4, rdt), smooth(controls.target.y, ce < 1 ? lerp(HOME_TGT.y, focus.y, ce) : focus.y, 4, rdt), smooth(controls.target.z, 0, 4, rdt));
-      const dist = camera.position.distanceTo(controls.target), frameH = ejectT >= 0 ? 5200 : ts > 0 ? 3400 : 2600;
-      const wantFov = Math.max(5, Math.min(30, 2 * Math.atan(frameH / 2 / dist) * 180 / Math.PI));
-      fovNow = ce < 1 ? lerp(30, wantFov, ce) : smooth(fovNow, wantFov, 3, rdt); camera.fov = fovNow; camera.updateProjectionMatrix();
+      const frameH = ejectT >= 0 ? 6000 : ts > 0 ? 3400 : 2800;
+      const focus = new THREE.Vector3(drift, y + (ejectT >= 0 ? 1500 : 0) + frameH * .06, 0);
+      if (landT >= 0) focus.y = GROUND + 500;
+      const lead = ts > 0 && landT < 0 ? vel * 1000 / 8 : 0;       // first-order lag of rate 8 → aim ahead by v/8
+      controls.target.set(smooth(controls.target.x, focus.x, 8, dt), smooth(controls.target.y, ce < 1 ? lerp(HOME_TGT.y, focus.y, ce) : focus.y + lead, 8, dt), smooth(controls.target.z, 0, 8, dt));
+      const dist = camera.position.distanceTo(controls.target);
+      const wantFov = Math.max(3.2, Math.min(30, 2 * Math.atan(frameH / 2 / dist) * 180 / Math.PI));
+      fovNow = ce < 1 ? lerp(30, wantFov, ce) : smooth(fovNow, wantFov, 2.5, dt); camera.fov = fovNow; camera.updateProjectionMatrix();
       onLaunch && onLaunch({ t, ts, st, alt, vel, thr, tilt: Math.hypot(rz, rx) * 180 / Math.PI, gim: Math.hypot(gimA, gimB), arm: Math.min(1, t / T_ARM), note, apo: traj.apo.h, tApo: T_APO, speed: state.speed });
       if (landT >= 0 && ts - landT > 3.2) { resetFlight(); onLaunch && onLaunch(null); }
     }
-    const H = renderer.getDrawingBufferSize(tmp).y, sc = H / (2 * Math.tan(camera.fov * Math.PI / 360));
+    const H = renderer.getDrawingBufferSize(v2).y, sc = H / (2 * Math.tan(camera.fov * Math.PI / 360));
     smoke.m.uniforms.scale.value = fire.m.uniforms.scale.value = sc;
     smoke.step(dt, WIND, .9, 260, smokeCol); fire.step(dt, 0, 6, 0, fireCol);
 
