@@ -128,7 +128,7 @@ export function initGame(canvas, hud) {
     if (aim != null && mode === 'fly' && !auto) { ctx.strokeStyle = 'rgba(255,90,31,.6)'; ctx.setLineDash([4, 5]); ctx.beginPath(); const ax = W / 2 + aim * W / 2; ctx.moveTo(ax, 0); ctx.lineTo(ax, H); ctx.stroke(); ctx.setLineDash([]); }
   }
   function drawRocket(x, y, th, del, firing, px) {
-    const len = 1.0 * px * 1.6, d = .076 * px * 2.2;
+    const len = 1.0 * px * 2.5, d = .076 * px * 3.4;
     ctx.save(); ctx.translate(x, y); ctx.rotate(th);
     // flame
     if (firing) { ctx.save(); ctx.translate(0, len * .48); ctx.rotate(-del * D2R * 2.2); const fl = len * (.55 + Math.random() * .25);
