@@ -1,13 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { buildEasyTVC, buildBattery } from './board.js?v=17';
+import { buildEasyTVC, buildBattery } from './board.js?v=18';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { runTrajectory } from './sim.js?v=17';
+import { runTrajectory } from './sim.js?v=18';
 
 const D2R = Math.PI / 180;
 const loader = new STLLoader();
@@ -55,9 +51,9 @@ function box(sx, sy, sz, cx, cy, cz, color) {
 }
 
 /* ---------- renderer helper ---------- */
-function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg = null } = {}) {
+function makeView(canvas, { fov = 30, near = 1, far = 20000, bg = null, shadows = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -65,15 +61,13 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg =
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   if (bg !== null) scene.background = new THREE.Color(bg);
   const camera = new THREE.PerspectiveCamera(fov, 1, near, far);
-  let composer = null, bloomPass = null;
-  if (bloom) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.9, 0.5, 1.15);
-    composer.addPass(bloomPass); composer.addPass(new OutputPass());
-  }
   scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d4c8, 0.7));
-  const d1 = new THREE.DirectionalLight(0xffffff, 1.3); d1.position.set(400, 800, 600); scene.add(d1);
+  const d1 = new THREE.DirectionalLight(0xfff4e6, 1.3); d1.position.set(400, 800, 600); scene.add(d1);
+  if (shadows) {
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    d1.position.set(2600, 4200, 3200); d1.castShadow = true; d1.shadow.mapSize.set(2048, 2048);
+    Object.assign(d1.shadow.camera, { left: -2600, right: 2600, top: 2600, bottom: -2600, near: 500, far: 14000 }); d1.shadow.bias = -0.0004;
+  }
   const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-600, -200, -400); scene.add(d2);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = true;
@@ -82,9 +76,8 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg =
   function resize() {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    if (canvas.width !== Math.round(w * renderer.getPixelRatio())) {
+    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-      if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     }
   }
   function loop(t) {
@@ -93,10 +86,10 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg =
     resize();
     frameFns.forEach(f => f(t));
     controls.update();
-    composer ? composer.render() : renderer.render(scene, camera);
+    renderer.render(scene, camera);
   }
   requestAnimationFrame(loop);
-  return { renderer, scene, camera, controls, bloomPass, onFrame: f => frameFns.push(f) };
+  return { renderer, scene, camera, controls, onFrame: f => frameFns.push(f) };
 }
 
 /* CAD frame (z up, mm) -> three (y up) */
@@ -187,76 +180,110 @@ async function buildTVC() {
    HERO: whole rocket
    ================================================================ */
 export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch }) {
-  const v = makeView(canvas, { fov: 26, far: 200000, bloom: true, bg: 0x04060e });
-  const { scene, camera, controls } = v;
-  /* deep-space stage: rim light, starfield, nebula glows */
-  const rim = new THREE.DirectionalLight(0x7d8bff, 2.2); rim.position.set(-900, 300, -1200); scene.add(rim);
-  const warm = new THREE.DirectionalLight(0xffb48a, 0.9); warm.position.set(900, -400, 600); scene.add(warm);
-  const space = new THREE.Group(); scene.add(space);
-  { const N = 5000, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = 30000 + Math.random() * 30000, q = Math.sqrt(1 - u * u);
-      pos.set([r * q * Math.cos(th), r * u, r * q * Math.sin(th)], i * 3);
-      const t = Math.random(), c = t < .08 ? [1, .75, .55] : t < .2 ? [.7, .78, 1] : [1, 1, 1], b = .45 + Math.random() * .55; col.set(c.map(x => x * b), i * 3); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    space.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: .95, depthWrite: false })));
-    const tex = glowTex();
-    [[0x6a4cff, -14000, 5000, -30000, 26000, .22], [0xff5a1f, 16000, -6000, -32000, 22000, .14], [0x2a8cff, 2000, 12000, -36000, 30000, .12]].forEach(([c, x, y, z, s2, o]) => {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(x, y, z); sp.scale.setScalar(s2); space.add(sp); });
-  }
-  const tilt = new THREE.Group(); tilt.rotation.z = -1.22; scene.add(tilt);
+  const v = makeView(canvas, { fov: 30, near: 20, far: 900000, shadows: true });
+  const { scene, camera, controls, renderer } = v;
+
+  /* ---------- launch site: sky, field, tree line, pad + 1010 rail ---------- */
+  const GROUND = -845;                                  // pad deflector top at -511, rocket tail at -505
+  const HORIZON = new THREE.Color(0xdfe8f1), ZENITH = new THREE.Color(0x5b8ccf);
+  scene.fog = new THREE.Fog(HORIZON, 60000, 420000);
+  { const g = new THREE.SphereGeometry(600000, 32, 16);
+    const m = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: ZENITH }, bot: { value: HORIZON }, sun: { value: new THREE.Vector3(.55, .42, .72).normalize() } },
+      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sun; varying vec3 vD;
+        void main(){ float h = clamp(vD.y * 1.6, 0., 1.); vec3 c = mix(bot, top, pow(h, .7));
+          float s = max(dot(vD, sun), 0.); c += vec3(1., .93, .8) * (pow(s, 40.) * .35 + pow(s, 6.) * .08);
+          gl_FragColor = vec4(c, 1.);
+          #include <colorspace_fragment>
+        }` });
+    scene.add(new THREE.Mesh(g, m)); }
+  // grass
+  { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#6f8f4a'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 9000; i++) { const s = Math.random(); g.fillStyle = `rgba(${s < .5 ? '58,92,38' : '146,168,92'},${.15 + Math.random() * .25})`; g.fillRect(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 2, 2 + Math.random() * 4); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(500, 500); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200000, 1200000), new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.y = GROUND; ground.receiveShadow = true; scene.add(ground);
+    // mown patch around the pad
+    const patch = new THREE.Mesh(new THREE.CircleGeometry(4500, 48), new THREE.MeshStandardMaterial({ color: 0x8aa060, roughness: 1, transparent: true, opacity: .35 }));
+    patch.rotation.x = -Math.PI / 2; patch.position.y = GROUND + 2; patch.receiveShadow = true; scene.add(patch); }
+  // distant tree line
+  { const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const g = c.getContext('2d');
+    g.fillStyle = '#3c5232'; g.beginPath(); g.moveTo(0, 256);
+    for (let x = 0; x <= 2048; x += 8) g.lineTo(x, 120 - Math.abs(Math.sin(x * .013) * 40 + Math.sin(x * .051) * 22 + Math.sin(x * .2) * 6));
+    g.lineTo(2048, 256); g.fill();
+    const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.x = 10; t.colorSpace = THREE.SRGBColorSpace;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(260000, 260000, 26000, 96, 1, true), new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.BackSide, fog: true }));
+    ring.position.y = GROUND + 13000 - 2000; scene.add(ring); }
+  // clouds
+  { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+    for (let i = 0; i < 26; i++) { const x = 40 + Math.random() * 176, y = 60 + Math.random() * 30, r = 18 + Math.random() * 30; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+    const t = new THREE.CanvasTexture(c);
+    [[-.6, 150000, 120000], [.3, 190000, 160000], [1.2, 170000, 140000], [2.3, 210000, 180000], [3.4, 160000, 130000], [4.4, 200000, 150000], [5.4, 180000, 170000]].forEach(([a, y, s]) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, opacity: .8, fog: false, depthWrite: false })); sp.position.set(Math.cos(a) * 380000, y, Math.sin(a) * 380000); sp.scale.set(s, s * .45, 1); scene.add(sp); }); }
+  // pad: deflector plate, legs, 1 m 1010 rail, launch lead
+  const pad = new THREE.Group(); scene.add(pad);
+  { const steel = mat(0x8d949c, { metalness: .7, roughness: .4 }), dark = mat(0x3a3f47, { metalness: .5, roughness: .6 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(260, 6, 260), steel); plate.position.y = -508; plate.castShadow = plate.receiveShadow = true; pad.add(plate);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(45, 55, 60, 24), dark); hub.position.y = -541; hub.castShadow = true; pad.add(hub);
+    for (let i = 0; i < 3; i++) { const a = i * 2.094 + .5, foot = new THREE.Vector3(Math.cos(a) * 520, GROUND, Math.sin(a) * 520), top = new THREE.Vector3(Math.cos(a) * 40, -560, Math.sin(a) * 40);
+      const L = foot.distanceTo(top), leg = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, L, 10), dark);
+      leg.position.copy(foot).add(top).multiplyScalar(.5); leg.lookAt(top); leg.rotateX(Math.PI / 2); leg.castShadow = true; pad.add(leg); }
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(25.4, 1000, 25.4), mat(0xc9cdd2, { metalness: .8, roughness: .3 })); rail.position.set(42, -11, -42); rail.castShadow = true; pad.add(rail);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(6.4, 1000, 26), mat(0x2a2d33)); slot.position.set(42 - 9.7, -11, -42 + 9.7); slot.rotation.y = Math.PI / 4; pad.add(slot);
+    const lead = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-20, -500, 30), new THREE.Vector3(-200, -700, 300), new THREE.Vector3(-600, GROUND + 6, 900), new THREE.Vector3(-4000, GROUND + 6, 9000)]), 60, 3, 6), mat(0x1a1a1a)); pad.add(lead); }
+
+  /* ---------- the rocket (same CAD build as before) ---------- */
+  const tilt = new THREE.Group(); scene.add(tilt);
   const root = cadRoot(); tilt.add(root);
   const cad = new THREE.Group(); cad.position.z = -500; root.add(cad);
-
   const groups = {}; const mk = (k, off) => { const gg = new THREE.Group(); gg.userData.off = off; groups[k] = gg; cad.add(gg); return gg; };
   const tvcG = mk('tvc', -150), baffleG = mk('baffle', -80), lowerG = mk('lower', 0), avG = mk('avionics', 40),
     batG = mk('battery', 120), coupG = mk('coupler', 210), upperG = mk('upper', 280), pistonG = mk('piston', 330),
     chuteG = mk('chute', 400), noseG = mk('nose', 520);
-
   const tubeMats = [];
-  const [tubeGeo, sledGeo, capGeo, tvc] = await Promise.all([
-    loadSTL('tube'), loadSTL('sled57'), loadSTL('cap'), buildTVC()]);
-
+  const [tubeGeo, sledGeo, capGeo, tvc] = await Promise.all([loadSTL('tube'), loadSTL('sled57'), loadSTL('cap'), buildTVC()]);
   const lower = stlMesh(tubeGeo, COL.kraft, { side: THREE.DoubleSide }); lowerG.add(lower); tubeMats.push(lower.material);
   tvcG.add(tvc.grp);
   baffleG.add(tube(37.0, 0.01, 124, 128, COL.black));
-  avG.add(stlMesh(sledGeo, COL.petg));
-  avG.add(stlMesh(capGeo, COL.petgDark));
-  avG.add(buildEasyTVC().group);
-  // battery sled
-  batG.add(tube(37.0, 33.5, 332, 336, COL.petg));
-  batG.add(tube(37.0, 33.5, 410, 414, COL.petg));
-  batG.add(box(8, 4, 82, 0, -31, 373, COL.petg));
-  batG.add(buildBattery());
-  // rail buttons (45°, z 212 / 416)
+  avG.add(stlMesh(sledGeo, COL.petg)); avG.add(stlMesh(capGeo, COL.petgDark)); avG.add(buildEasyTVC().group);
+  batG.add(tube(37.0, 33.5, 332, 336, COL.petg)); batG.add(tube(37.0, 33.5, 410, 414, COL.petg)); batG.add(box(8, 4, 82, 0, -31, 373, COL.petg)); batG.add(buildBattery());
   [212, 416].forEach(z => {
     const b = lathe([[0.01, 0], [5.5, 0], [5.5, 2], [3.5, 2], [3.5, 5], [5.5, 5], [5.5, 7], [0.01, 7]], COL.black, {}, 24);
-    b.rotation.y = Math.PI / 2;                      // button axis (z) -> radial x
-    const h = new THREE.Group(); h.add(b); h.rotation.z = Math.PI / 4;
+    b.rotation.y = Math.PI / 2; const h = new THREE.Group(); h.add(b); h.rotation.z = Math.PI / 4;
     h.position.set(Math.cos(Math.PI / 4) * 38.1, Math.sin(Math.PI / 4) * 38.1, z); lowerG.add(h);
   });
-  // coupler + BPS bulkhead
   coupG.add(tube(37.15, 36.15, 417.2, 519.2, 0xa88560));
   coupG.add(lathe([[0.01, 494.2], [36.0, 494.2], [36.0, 519.2], [29.3, 519.2], [29.3, 504.2], [0.01, 504.2]], 0x4a5560));
   [-18, 18].forEach(y => { const w = tube(5, 3.65, 504.2, 516, 0x6c7780); w.position.y = y; coupG.add(w); });
-  const ub = new THREE.Mesh(new THREE.TorusGeometry(15.25, 2.2, 10, 30, Math.PI), mat(COL.steel, { metalness: .6, roughness: .3 }));
-  ub.rotation.x = Math.PI / 2; ub.position.z = 519.2; coupG.add(ub);
-  // upper tube
+  const ub = new THREE.Mesh(new THREE.TorusGeometry(15.25, 2.2, 10, 30, Math.PI), mat(COL.steel, { metalness: .6, roughness: .3 })); ub.rotation.x = Math.PI / 2; ub.position.z = 519.2; coupG.add(ub);
   const upper = tube(38.1, 37.21, 467.2, 880, COL.kraft); upperG.add(upper); tubeMats.push(upper.material);
-  // piston
   pistonG.add(lathe([[35.6, 519.2], [37.0, 519.2], [37.0, 621.2], [0.01, 621.2], [0.01, 617.2], [35.6, 617.2]], COL.petg));
-  // chute in nomex, kevlar
   chuteG.add(lathe([[0.01, 627], [30, 627], [32, 640], [32, 730], [30, 743], [0.01, 743]], COL.chute));
   chuteG.add(tube(32.6, 32.2, 632, 738, COL.nomex, { transparent: true, opacity: .55 }));
   const kv = []; for (let i = 0; i <= 60; i++) { const z = 621 + i * 3.6; kv.push(new THREE.Vector3(Math.cos(i * .9) * 6 + (i < 35 ? 30 : 0), Math.sin(i * .9) * 6, z)); }
-  chuteG.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(kv), 200, 0.9, 6), mat(COL.kevlar)));
-  // nose: shoulder + 115 elliptical
+  const kevPacked = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(kv), 200, 0.9, 6), mat(COL.kevlar)); chuteG.add(kevPacked);
   const np = [[0.01, 830], [37.1, 830], [37.1, 880], [38.1, 880]];
   for (let i = 1; i <= 30; i++) { const h = 117.6 * i / 30; np.push([Math.max(0.01, 38.1 * Math.sqrt(Math.max(0, 1 - (h / 117.6) ** 2))), 880 + h]); }
   noseG.add(lathe(np, 0x2c3238));
-  const eye = new THREE.Mesh(new THREE.TorusGeometry(6, 1.6, 10, 24), mat(COL.steel, { metalness: .6, roughness: .3 }));
-  eye.rotation.y = Math.PI / 2; eye.position.z = 822; noseG.add(eye);
+  const eye = new THREE.Mesh(new THREE.TorusGeometry(6, 1.6, 10, 24), mat(COL.steel, { metalness: .6, roughness: .3 })); eye.rotation.y = Math.PI / 2; eye.position.z = 822; noseG.add(eye);
+  tilt.traverse(o => { if (o.isMesh) o.castShadow = true; });
 
-  /* callouts */
+  // 30" canopy (body frame), shroud lines and the deployed Kevlar
+  const canopy = new THREE.Group(); canopy.visible = false; cad.add(canopy);
+  { const cg = new THREE.SphereGeometry(381, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2.2); cg.rotateX(Math.PI / 2);
+    const cols = [], pos = cg.attributes.position;
+    for (let i = 0; i < pos.count; i++) { const ang = Math.atan2(pos.getY(i), pos.getX(i)); const gore = Math.floor(((ang + Math.PI) / (Math.PI * 2)) * 12 + .5) % 2; const c = new THREE.Color(gore ? 0xe0663a : 0xf1ede4); cols.push(c.r, c.g, c.b); }
+    cg.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    const cm = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: .8, flatShading: true })); cm.castShadow = true; canopy.add(cm); }
+  const lineMat = new THREE.LineBasicMaterial({ color: 0x7c8088 });
+  const shroudG = new THREE.BufferGeometry(); shroudG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(12 * 6), 3));
+  const shrouds = new THREE.LineSegments(shroudG, lineMat); shrouds.frustumCulled = false; shrouds.visible = false; cad.add(shrouds);
+  const cordG = new THREE.BufferGeometry(); cordG.setAttribute('position', new THREE.BufferAttribute(new Float32Array(48 * 3), 3));
+  const cord = new THREE.Line(cordG, new THREE.LineBasicMaterial({ color: 0xd9a63a })); cord.frustumCulled = false; cord.visible = false; cad.add(cord);
+
+  /* ---------- callouts ---------- */
   const C = [
     { k: 'tvc', z: 60, t: 'TVC MOUNT', d: 'Two-axis K-9 V8 gimbal, MG90D servos, printed pushrods, ±6°.', href: '#s-tvc' },
     { k: 'avionics', z: 262, t: 'AVIONICS', d: 'EasyTVC STM32F405 + BMI088 on an upright sled; XIAO ESP32-C3 radio.', href: '#s-avionics' },
@@ -271,18 +298,16 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     el.addEventListener('mouseenter', () => setActive(c.k)); el.addEventListener('mouseleave', () => setActive(null));
   });
   const ns = 'http://www.w3.org/2000/svg';
-  C.forEach(c => { c.line = document.createElementNS(ns, 'line'); c.dot = document.createElementNS(ns, 'circle'); c.dot.setAttribute('r', 4.5);
-    linesEl.append(c.line, c.dot); });
-
+  C.forEach(c => { c.line = document.createElementNS(ns, 'line'); c.dot = document.createElementNS(ns, 'circle'); c.dot.setAttribute('r', 4); linesEl.append(c.line, c.dot); });
   let active = null;
   function setActive(k) {
     active = k;
-    Object.entries(groups).forEach(([gk, gg]) => gg.traverse(o => { if (o.isMesh && o.material.emissive) { o.material.emissive.setHex(gk === k ? 0xff5a1f : 0x000000); o.material.emissiveIntensity = gk === k ? .55 : 0; } }));
+    Object.entries(groups).forEach(([gk, gg]) => gg.traverse(o => { if (o.isMesh && o.material.emissive) { o.material.emissive.setHex(gk === k ? 0xff5a1f : 0x000000); o.material.emissiveIntensity = gk === k ? .4 : 0; } }));
     C.forEach(c => c.el.classList.toggle('active', c.k === k));
   }
-  // hover parts in 3D
   const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
   canvas.addEventListener('pointermove', e => {
+    if (state.launch >= 0) return;
     const r = canvas.getBoundingClientRect(); mouse.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
     ray.setFromCamera(mouse, camera);
     const hit = ray.intersectObjects(Object.values(groups).filter(g => g !== groups.lower && g !== groups.upper || state.x > .5), true)[0];
@@ -291,145 +316,177 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     if (k !== active) setActive(k);
   });
 
-  const state = { explode: 0, xray: false, x: 0, spin: false, intro: 0, introOn: true, launch: -1 };
-  camera.position.set(0, 140, 1550); controls.target.set(0, 0, 0); controls.update();
-  const home = camera.position.clone();
-  const tmp = new THREE.Vector3();
-  const order = ['tvc', 'baffle', 'lower', 'avionics', 'battery', 'coupler', 'upper', 'piston', 'chute', 'nose'];
-
-  /* launch pad + 1010 rail (only during a launch) */
-  const pad = new THREE.Group(); pad.visible = false; scene.add(pad);
-  { const plate = new THREE.Mesh(new THREE.CylinderGeometry(340, 380, 30, 64), mat(0x2b2f3a, { metalness: .6, roughness: .45 })); plate.position.y = -521; pad.add(plate);
-    const blast = new THREE.Mesh(new THREE.CylinderGeometry(120, 120, 4, 48), mat(0x111111, { roughness: .9 })); blast.position.y = -505.5; pad.add(blast);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(25.4, 1700, 25.4), mat(0xc4c8cc, { metalness: .8, roughness: .3 })); rail.position.set(42, 300, -42); pad.add(rail);
-    for (let i = 0; i < 3; i++) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 900, 12), mat(0x5b6070, { metalness: .6 })); const a = i * 2.094;
-      leg.position.set(Math.cos(a) * 420, -900, Math.sin(a) * 420); leg.lookAt(0, -520, 0); leg.rotateX(Math.PI / 2); pad.add(leg); } }
-
-  /* exhaust (additive, blooms) + smoke (lingers as a trail) — world space */
+  /* ---------- smoke + flame: one shader, per-particle size/alpha, no per-frame allocation ---------- */
   const tex = glowTex();
-  function pSystem(N, size, blending, opacity) {
-    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), P = [];
-    for (let i = 0; i < N; i++) P.push({ a: false });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ size, map: tex, vertexColors: true, transparent: true, opacity, depthWrite: false, blending }));
-    pts.frustumCulled = false; scene.add(pts);
-    return { P, g, pos, col, pts };
+  function particles(N, additive) {
+    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), size = new Float32Array(N), alpha = new Float32Array(N);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('pcol', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('size', new THREE.BufferAttribute(size, 1)); g.setAttribute('alpha', new THREE.BufferAttribute(alpha, 1));
+    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { map: { value: tex }, scale: { value: 800 } },
+      vertexShader: 'attribute float size; attribute float alpha; attribute vec3 pcol; varying float vA; varying vec3 vC; uniform float scale; void main(){ vA = alpha; vC = pcol; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_PointSize = size * scale / -mv.z; gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'uniform sampler2D map; varying float vA; varying vec3 vC; void main(){ float a = texture2D(map, gl_PointCoord).a * vA; if (a < .004) discard; gl_FragColor = vec4(vC, a);\n#include <colorspace_fragment>\n}' });
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; scene.add(pts);
+    const P = { x: new Float32Array(N), y: new Float32Array(N), z: new Float32Array(N), vx: new Float32Array(N), vy: new Float32Array(N), vz: new Float32Array(N), t: new Float32Array(N), life: new Float32Array(N), s0: new Float32Array(N), s1: new Float32Array(N), a0: new Float32Array(N), alive: new Uint8Array(N) };
+    let cursor = 0, carry = 0;
+    return {
+      m, emit(rate, dt, o, d, spd, spread, life, s0, s1, a0) {
+        carry += rate * dt; let n = Math.floor(carry); carry -= n;
+        while (n-- > 0) { const i = cursor; cursor = (cursor + 1) % N; const r = () => Math.random() * 2 - 1, k = .7 + Math.random() * .6;
+          P.alive[i] = 1; P.t[i] = 0; P.life[i] = life * (.7 + Math.random() * .6); P.x[i] = o.x + r() * 10; P.y[i] = o.y + r() * 10; P.z[i] = o.z + r() * 10;
+          P.vx[i] = d.x * spd * k + r() * spread; P.vy[i] = d.y * spd * k + r() * spread; P.vz[i] = d.z * spd * k + r() * spread;
+          P.s0[i] = s0 * (.8 + Math.random() * .4); P.s1[i] = s1 * (.8 + Math.random() * .5); P.a0[i] = a0; }
+      },
+      step(dt, wind, drag, buoy, colFn) {
+        let n = 0;
+        for (let i = 0; i < N; i++) { if (!P.alive[i]) continue; P.t[i] += dt; const k = P.t[i] / P.life[i]; if (k >= 1) { P.alive[i] = 0; continue; }
+          const f = Math.exp(-drag * dt); P.vx[i] = P.vx[i] * f + wind * (1 - f); P.vy[i] = P.vy[i] * f + buoy * (1 - f); P.vz[i] *= f;
+          P.x[i] += P.vx[i] * dt; P.y[i] += P.vy[i] * dt; P.z[i] += P.vz[i] * dt; if (P.y[i] < GROUND + 40) { P.y[i] = GROUND + 40; P.vy[i] = Math.abs(P.vy[i]) * .2; }
+          pos[n * 3] = P.x[i]; pos[n * 3 + 1] = P.y[i]; pos[n * 3 + 2] = P.z[i];
+          size[n] = P.s0[i] + (P.s1[i] - P.s0[i]) * Math.sqrt(k); alpha[n] = P.a0[i] * colFn(k, col, n * 3); n++; }
+        g.setDrawRange(0, n); for (const a of ['position', 'pcol', 'size', 'alpha']) g.attributes[a].needsUpdate = true;
+      },
+      clear() { P.alive.fill(0); g.setDrawRange(0, 0); },
+    };
   }
-  const fire = pSystem(2600, 46, THREE.AdditiveBlending, 1), smoke = pSystem(1800, 150, THREE.NormalBlending, .5);
-  const nozzleLight = new THREE.PointLight(0xff8a3a, 0, 4000, 1.4); scene.add(nozzleLight);
-  function emit(sys, n, o, dir, spd, spread, life, kind) {
-    for (const p of sys.P) { if (n <= 0) break; if (p.a) continue; n--;
-      const r = () => (Math.random() - .5) * 2;
-      p.a = true; p.k = kind; p.t = 0; p.life = life * (.6 + Math.random() * .8);
-      p.x = o.x + r() * 6; p.y = o.y + r() * 6; p.z = o.z + r() * 6;
-      const s2 = spd * (.7 + Math.random() * .6);
-      p.vx = dir.x * s2 + r() * spread; p.vy = dir.y * s2 + r() * spread; p.vz = dir.z * s2 + r() * spread; }
-  }
-  function stepSys(sys, dt, fn) {
-    let n = 0;
-    for (const p of sys.P) { if (!p.a) continue; p.t += dt; if (p.t > p.life) { p.a = false; continue; }
-      fn(p, dt); sys.pos.set([p.x, p.y, p.z], n * 3); const k = p.t / p.life;
-      if (sys === fire) { const c = k < .12 ? [1, .97, .85] : k < .35 ? [1, .72, .25] : [1 - k * .6, .32 * (1 - k), .05]; const f = (1 - k) * 1.25; sys.col.set([c[0] * f, c[1] * f, c[2] * f], n * 3); }
-      else { const gcol = .35 + .3 * k, f = Math.min(1, (1 - k) * 1.6) * Math.min(1, p.t * 4); sys.col.set([gcol * f + .02, gcol * f + .02, gcol * f + .03], n * 3); }
-      n++; }
-    sys.g.setDrawRange(0, n); sys.g.attributes.position.needsUpdate = sys.g.attributes.color.needsUpdate = true;
-  }
-  const traj = runTrajectory();
-  const sampleTraj = t => { const P = traj.pts; let i = Math.min(P.length - 1, Math.max(0, Math.round(t / (P[1].t - P[0].t)))); return P[i]; };
+  const smoke = particles(3200, false), fire = particles(500, true);
+  const smokeCol = (k, col, j) => { const c = .93 - .12 * k; col[j] = c; col[j + 1] = c; col[j + 2] = c * 1.01; return Math.min(1, k * 8) * (1 - k) ** 1.4; };
+  const fireCol = (k, col, j) => { col[j] = 1; col[j + 1] = .78 - .45 * k; col[j + 2] = .35 - .3 * k; return 1 - k; };
+  const flame = new THREE.PointLight(0xff9a40, 0, 3000, 1.6); scene.add(flame);
 
-  /* launch timeline (s): 0–1.1 swing upright onto the pad · 1.1–2.6 countdown · 2.6 ignition · ascent · 8.6 reset */
-  const T_IGN = 2.6, T_END = 8.6;
+  /* ---------- state + real trajectory ---------- */
+  const state = { explode: 0, xray: false, x: 0, spin: false, launch: -1, speed: 1 };
+  const traj = runTrajectory(), P0 = traj.pts, DT = P0[1].t - P0[0].t, T_APO = traj.tApo;
+  const T_LAND = P0[P0.length - 1].t;
+  const sample = t => { const f = Math.max(0, Math.min(P0.length - 1.001, t / DT)), i = Math.floor(f), u = f - i, a = P0[i], b = P0[i + 1] || a;
+    return { h: a.h + (b.h - a.h) * u, v: a.v + (b.v - a.v) * u, F: a.F + (b.F - a.F) * u }; };
+  const HOME_CAM = new THREE.Vector3(1250, -330, 1950), HOME_TGT = new THREE.Vector3(0, -60, 0);
+  camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT);
+  controls.maxPolarAngle = Math.PI * .56; controls.minDistance = 700; controls.maxDistance = 9000; controls.update();
+  const SPECT = new THREE.Vector3(-8200, GROUND + 1650, 12400);      // a spectator 15 m back, eye height
+  const T_ARM = 3.0;                                                  // firmware: 3 s still + vertical → ARMED
+  const WIND = 1500;                                                  // 1.5 m/s light breeze (+x)
   window.__hero = { state, camera, controls, tilt };
-  let lastNow = performance.now(), shake = 0, mouseX = 0, mouseY = 0;
-  addEventListener('pointermove', e => { mouseX = e.clientX / innerWidth - .5; mouseY = e.clientY / innerHeight - .5; }, { passive: true });
-  const nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const tmp = new THREE.Vector3(), nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), q = new THREE.Quaternion(), down = new THREE.Vector3();
+  let lastNow = performance.now(), drift = 0, ejectT = -1, landT = -1, fovNow = 30;
+  const smooth = (cur, want, rate, dt) => cur + (want - cur) * (1 - Math.exp(-rate * dt));
+
+  function resetFlight() {
+    state.launch = -1; drift = 0; ejectT = -1; landT = -1;
+    tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); tvc.setPose(0, 0);
+    ['nose', 'piston', 'chute'].forEach(k => { groups[k].position.set(0, 0, 0); groups[k].visible = true; });
+    canopy.visible = shrouds.visible = cord.visible = false; kevPacked.visible = true; canopy.position.set(0, 0, 0);
+    smoke.clear(); fire.clear(); flame.intensity = 0;
+    camera.fov = fovNow = 30; camera.updateProjectionMatrix();
+    camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT); controls.enabled = true;
+  }
 
   v.onFrame(now => {
-    const dt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
-    space.rotation.y += dt * .004;
-    // intro: parts fly in and assemble
-    if (state.introOn) { state.intro = Math.min(1, state.intro + dt / 2.6); if (state.intro >= 1) state.introOn = false; }
+    const rdt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
     const e = state.explode;
-    order.forEach((k, i) => {
-      const g = groups[k]; const loc = state.introOn ? Math.max(0, Math.min(1, state.intro * 1.75 - i * .075)) : 1;
-      const ez = 1 - Math.pow(1 - loc, 3), sign = i < 3 ? -1 : 1;
-      g.position.z = g.userData.off * e + (1 - ez) * sign * (1400 + i * 220);
-      g.rotation.z = (1 - ez) * (i % 2 ? 2.4 : -2.4);
-      g.position.x = (1 - ez) * (i % 2 ? 260 : -260);
-    });
+    Object.values(groups).forEach(g => { if (state.launch < 0) g.position.z = g.userData.off * e; });
     const xr = state.xray ? 1 : Math.min(1, e * 1.6); state.x = xr;
     tubeMats.forEach(m => { m.transparent = xr > 0.01; m.opacity = 1 - 0.85 * xr; m.depthWrite = xr < 0.5; });
+    if (state.spin && state.launch < 0) tilt.rotation.y += rdt * .25;
+    let dt = rdt;
 
-    // launch sequence
-    let calloutsOn = state.launch < 0 && !state.introOn;
     if (state.launch >= 0) {
-      const t = state.launch += dt; controls.enabled = false;
-      const upr = Math.min(1, t / 1.1), ue = upr * upr * (3 - 2 * upr);
-      tilt.rotation.z = -1.22 * (1 - ue); tilt.rotation.y *= .9; tilt.rotation.x = 0;
-      pad.visible = true;
-      const ts = t - T_IGN; let alt = 0, vel = 0, thr = 0, st = t < 1.1 ? 'PAD' : 'ARMED';
-      if (ts >= 0) {
-        const s2 = sampleTraj(ts); alt = s2.h; vel = s2.v; thr = s2.F; st = ts < 0.29 ? 'IGNITION' : ts < 3.45 ? 'BOOST' : 'COAST';
+      dt = rdt * state.speed;
+      const t = state.launch += dt, ts = t - T_ARM;            // ts: time since ignition
+      controls.enabled = false;
+      let st = t < T_ARM ? 'ARMING' : 'ARMED', alt = 0, vel = 0, thr = 0, tiltDeg = 0, note = '';
+      if (ts >= 0) { const s = sample(ts); alt = Math.max(0, s.h); vel = s.v; thr = s.F;
+        st = ts < .29 ? 'IGNITION' : ts < 3.45 ? 'BOOST' : ts < T_APO ? 'COAST' : alt > .05 && ts < T_LAND ? 'DESCENT' : 'LANDED'; }
+      // attitude: TVC holds it vertical in boost; finless, it starts to tip in the coast; hangs straight under the chute
+      let rz = 0, rx = 0, gimA = 0, gimB = 0;
+      if (ts > .29 && ts < 3.45) { const d = Math.exp(-(ts - .3) * .9);
+        gimA = 2.2 * Math.sin(ts * 9.0) * d + .5 * Math.sin(ts * 3.7); gimB = 1.6 * Math.cos(ts * 7.3) * d + .4 * Math.cos(ts * 2.9);
+        rz = -.9 * Math.sin(ts * 9.0 - .8) * d * Math.PI / 180; rx = .7 * Math.cos(ts * 7.3 - .8) * d * Math.PI / 180; }
+      else if (ts >= 3.45 && ts < T_APO) { const k = (ts - 3.45) / (T_APO - 3.45); rz = -(k * k) * 34 * Math.PI / 180; rx = (k * k) * 8 * Math.PI / 180; }
+      if (ts >= T_APO && ejectT < 0) { ejectT = ts; }
+      if (ejectT >= 0) {
+        const k = Math.min(1, (ts - ejectT) / 1.1), ke = 1 - Math.pow(1 - k, 3);
+        const rz0 = -34 * Math.PI / 180, rx0 = 8 * Math.PI / 180, sway = Math.sin(ts * 1.9) * 3.5 * Math.PI / 180 * ke;
+        rz = rz0 * (1 - ke) + sway; rx = rx0 * (1 - ke) + Math.cos(ts * 1.4) * 1.5 * Math.PI / 180 * ke;
       }
-      // TVC: gimbal works against gusts (visual wiggle that dies away), rocket stays almost vertical
-      const gim = ts > 0 ? Math.sin(ts * 8.3) * 2.6 * Math.exp(-ts * .35) + Math.sin(ts * 3.1) * 1.1 : 0;
-      const gim2 = ts > 0 ? Math.cos(ts * 6.7) * 2.0 * Math.exp(-ts * .4) : 0;
-      tvc.setPose(gim, gim2);
-      tilt.rotation.z += ts > 0 ? -gim * .0035 : 0; tilt.rotation.x = ts > 0 ? gim2 * .003 : 0;
-      tilt.position.y = alt * 1000;
-      // exhaust
+      tvc.setPose(gimA, gimB);
+      if (alt > 0.02 || ejectT >= 0) drift += WIND * dt * (ejectT >= 0 ? 1 : .15);
+      // ground contact after the descent: the body lands and tips over
+      let y = alt * 1000;
+      if (ejectT >= 0) { const f = Math.min(1, (ts - ejectT) / Math.max(.1, T_LAND - ejectT)); y -= 340 * f; }
+      if (ts >= T_LAND - .02 && landT < 0) landT = ts;
+      if (landT >= 0) { const k = Math.min(1, (ts - landT) / .9), kk = k * k; y = -340 + (-805 + 340) * kk; rz = -1.45 * kk; rx = 0; st = 'LANDED'; }
+      tilt.position.set(drift, y, 0); tilt.rotation.set(rx, 0, rz);
+
+      // recovery hardware: nose pops, piston follows, canopy streams then inflates
+      if (ejectT >= 0) {
+        const k = ts - ejectT, kn = 1 - Math.exp(-k * 3.2);
+        groups.nose.position.z = 1350 * kn; groups.piston.position.z = 450 * (1 - Math.exp(-k * 4));
+        groups.chute.position.z = 900 * (1 - Math.exp(-k * 5)); groups.chute.visible = k < .45; kevPacked.visible = false;
+        const ls = Math.min(1, Math.max(0, (k - .3) / .35)), inf = Math.min(1, Math.max(0, (k - .6) / .7));
+        canopy.visible = shrouds.visible = ls > 0; cord.visible = true;
+        const sx = ls < 1 ? .09 + .08 * ls : .17 + .83 * (1 - Math.pow(1 - inf, 3)), sz = ls < 1 ? .3 + .6 * ls : .9 + .1 * inf;
+        let br = 1 + .04 * Math.sin(ts * 5) * inf; if (landT >= 0) { const c = Math.min(1, (ts - landT) / 1.2); br *= 1 - .75 * c; canopy.position.x = 400 * c; }
+        canopy.scale.set(sx * br, sx * br, sz * (landT >= 0 ? Math.max(.2, 1 - (ts - landT)) : 1));
+        canopy.position.z = 880 + 300 + 1950 * (ls < 1 ? ls : 1);
+        // shroud lines: rim → confluence
+        const conf = 880 + 300 + 1250 * Math.min(1, ls), arr = shroudG.attributes.position.array, rimR = 381 * Math.sin(Math.PI / 2.2), rimZ = 381 * Math.cos(Math.PI / 2.2);
+        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; arr[i * 6] = canopy.position.x + Math.cos(a) * rimR * canopy.scale.x; arr[i * 6 + 1] = Math.sin(a) * rimR * canopy.scale.y; arr[i * 6 + 2] = canopy.position.z + rimZ * canopy.scale.z;
+          arr[i * 6 + 3] = 0; arr[i * 6 + 4] = 0; arr[i * 6 + 5] = conf; }
+        shroudG.attributes.position.needsUpdate = true;
+        // Kevlar: U-bolt → out of the tube → piston knot → nose eye → confluence
+        const pts = [new THREE.Vector3(0, 0, 519), new THREE.Vector3(8, 0, 880), new THREE.Vector3(30, 10, 621 + groups.piston.position.z), new THREE.Vector3(-20, 0, 822 + groups.nose.position.z - 30), new THREE.Vector3(0, 0, Math.max(conf, 822 + groups.nose.position.z))];
+        const cv = new THREE.CatmullRomCurve3(pts).getPoints(47), ca = cordG.attributes.position.array; cv.forEach((p, i) => { ca[i * 3] = p.x; ca[i * 3 + 1] = p.y; ca[i * 3 + 2] = p.z; }); cordG.attributes.position.needsUpdate = true;
+        if (k < .25) { tmp.set(0, 0, 840); cad.localToWorld(tmp); smoke.emit(900, dt, tmp, down.set(0, 1, 0), 1200, 700, 2.2, 160, 900, .55); }
+        note = k < 1.4 ? 'P1 FIRED · NOSE OFF · CHUTE OUT' : '';
+      }
+      // motor: flame + smoke from the nozzle, forward-vent puff at burnout
       root.updateMatrixWorld(true);
       nozW.set(0, 0, -505); root.localToWorld(nozW);
-      axisW.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())).normalize();
-      const plume = axisW.clone().negate().applyAxisAngle(new THREE.Vector3(0, 0, 1), gim * Math.PI / 180 * 1.6).applyAxisAngle(new THREE.Vector3(1, 0, 0), gim2 * Math.PI / 180 * 1.6);
-      if (ts > -0.15 && thr > 0.5 || (ts > -0.15 && ts < 0.3)) {
-        const k = ts < 0.3 ? Math.max(.25, (ts + .15) / .45) : Math.min(1.2, thr / 15);
-        emit(fire, Math.round(4200 * k * dt), nozW, plume, 2600 * k + 400, 160, .32, 'f');
-        emit(smoke, Math.round((alt < 3 ? 1300 : 480) * k * dt), nozW, plume, 900 * k, 380, alt < 3 ? 3.2 : 2.4, 's');
-        nozzleLight.position.copy(nozW).addScaledVector(plume, 160); nozzleLight.intensity = (2.2e6 + Math.random() * 1.2e6) * k;
-        shake = Math.max(shake, (ts < 1.2 ? 16 : 7) * Math.min(1, k));
-      } else nozzleLight.intensity *= .85;
-      if (ts > -0.1 && ts < 0.6 && alt < .5) emit(smoke, Math.round(1500 * dt), new THREE.Vector3(nozW.x, -505, nozW.z), new THREE.Vector3(0, .05, 0), 0, 2400, 2.6, 's');  // ground billow
-      // camera: swing to a low side shot, then chase the rocket
-      const tgt = new THREE.Vector3(0, Math.max(0, alt * 1000 - 200) + 120, 0);
-      const camWant = new THREE.Vector3(1250 + Math.min(alt, 30) * 40, -260 + Math.max(0, alt * 1000 - 600), 2300 + Math.min(alt, 40) * 90);
-      const follow = ts < 4.6 ? 1 : Math.max(0, 1 - (ts - 4.6) * .7);
-      if (follow < 1) { tgt.y = state.frozenY ?? tgt.y; camWant.y = state.frozenCY ?? camWant.y; } else { state.frozenY = tgt.y; state.frozenCY = camWant.y; }
-      const lk = ts < 0.25 ? 1 - Math.exp(-dt * 3.2) : 1;   // smooth swing, then locked chase
-      controls.target.lerp(tgt, lk); camera.position.lerp(camWant, lk);
-      shake *= .9; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake;
-      onLaunch && onLaunch({ t, ts, alt, vel, thr, st, gim: Math.hypot(gim, gim2), count: t >= 1.1 && t < T_IGN ? Math.ceil(T_IGN - t) : 0 });
-      if (t >= T_END) { // reset and re-assemble
-        state.launch = -1; tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, -1.22); pad.visible = false; tvc.setPose(0, 0);
-        state.intro = 0; state.introOn = true; state.frozenY = state.frozenCY = undefined;
-        camera.position.copy(home); controls.target.set(0, 0, 0); controls.enabled = true; onLaunch && onLaunch(null);
-      }
-    } else {
-      // idle: gentle parallax float
-      if (!state.spin) { tilt.rotation.x += ((mouseY * .18) - tilt.rotation.x) * .04; tilt.rotation.y += ((mouseX * .35) - tilt.rotation.y) * .04; }
-      else tilt.rotation.y += 0.004;
-      tilt.position.y = Math.sin(now / 1400) * 14;
-    }
-    stepSys(fire, dt, (p, d) => { p.x += p.vx * d; p.y += p.vy * d; p.z += p.vz * d; p.vx *= .985; p.vy *= .985; p.vz *= .985; });
-    stepSys(smoke, dt, (p, d) => { p.x += p.vx * d; p.y += p.vy * d + 60 * d; p.z += p.vz * d; p.vx *= .955; p.vy *= .955; p.vz *= .955; });
+      axisW.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(q)).normalize();
+      if (ts > -.05 && thr > .3) {
+        const k = Math.min(1.3, thr / 14), d = axisW.clone().negate();
+        fire.emit(900 * k, dt, nozW, d, 2400 + 600 * k, 120, .09, 70, 30, .9);
+        smoke.emit((alt < 1.5 ? 520 : 260) * k, dt, nozW, d, 900, 260, alt < 1.5 ? 5 : 6.5, 90, 1100, .5);
+        flame.position.copy(nozW).addScaledVector(d, 120); flame.intensity = (5e5 + Math.random() * 2e5) * k;
+      } else flame.intensity = 0;
+      if (ts > 3.4 && ts < 3.6) { tmp.set(0, 0, -400); cad.localToWorld(tmp); smoke.emit(500, dt, tmp, down.set(0, -.2, 0), 300, 500, 2.5, 120, 600, .45); note = 'BURNOUT · F15-0 FORWARD VENT'; }
+      if (ts > -.05 && ts < .9) smoke.emit(260, dt, tmp.set(nozW.x, GROUND + 80, nozW.z), down.set(0, .1, 0), 0, 1600, 4.5, 300, 1800, .4);   // pad billow
 
-    // callouts
+      // camera: walk back to the spectator spot during arming, then pan + zoom to follow
+      const camK = Math.min(1, t / 2.6), ce = camK * camK * (3 - 2 * camK);
+      const want = HOME_CAM.clone().lerp(SPECT, ce);
+      camera.position.copy(want);
+      const focus = new THREE.Vector3(drift, y + (ejectT >= 0 ? 1100 : 0), 0);
+      if (landT >= 0) focus.y = GROUND + 300;
+      controls.target.set(smooth(controls.target.x, focus.x, 4, rdt), smooth(controls.target.y, ce < 1 ? lerp(HOME_TGT.y, focus.y, ce) : focus.y, 4, rdt), smooth(controls.target.z, 0, 4, rdt));
+      const dist = camera.position.distanceTo(controls.target), frameH = ejectT >= 0 ? 5200 : ts > 0 ? 3400 : 2600;
+      const wantFov = Math.max(5, Math.min(30, 2 * Math.atan(frameH / 2 / dist) * 180 / Math.PI));
+      fovNow = ce < 1 ? lerp(30, wantFov, ce) : smooth(fovNow, wantFov, 3, rdt); camera.fov = fovNow; camera.updateProjectionMatrix();
+      onLaunch && onLaunch({ t, ts, st, alt, vel, thr, tilt: Math.hypot(rz, rx) * 180 / Math.PI, gim: Math.hypot(gimA, gimB), arm: Math.min(1, t / T_ARM), note, apo: traj.apo.h, tApo: T_APO, speed: state.speed });
+      if (landT >= 0 && ts - landT > 3.2) { resetFlight(); onLaunch && onLaunch(null); }
+    }
+    const H = renderer.getDrawingBufferSize(tmp).y, sc = H / (2 * Math.tan(camera.fov * Math.PI / 360));
+    smoke.m.uniforms.scale.value = fire.m.uniforms.scale.value = sc;
+    smoke.step(dt, WIND, .9, 260, smokeCol); fire.step(dt, 0, 6, 0, fireCol);
+
+    // callouts (only while standing on the pad)
+    const calloutsOn = state.launch < 0;
     calloutsEl.style.opacity = linesEl.style.opacity = calloutsOn ? 1 : 0;
-    const W = canvas.clientWidth, H = canvas.clientHeight;
-    linesEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    const proj = (z, grp) => { tmp.set(0, 0, z + grp.position.z - 500); root.localToWorld(tmp); tmp.project(camera); return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H]; };
-    if (calloutsOn) C.forEach(c => {
-      const g = groups[c.k]; const a = proj(c.z, g), b = proj(c.z + 60, g);
-      let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.hypot(dx, dy) || 1; let nx = -dy / L, ny = dx / L; if (ny > 0) { nx = -nx; ny = -ny; }
-      let lx = a[0] + nx * 170 * c.side, ly = a[1] + ny * 170 * c.side;
-      lx = Math.max(110, Math.min(W - 110, lx)); ly = Math.max(30, Math.min(H - 50, ly));
-      const left = lx < a[0];
+    if (!calloutsOn) return;
+    const W = canvas.clientWidth, Hh = canvas.clientHeight;
+    linesEl.setAttribute('viewBox', `0 0 ${W} ${Hh}`);
+    const proj = (z, grp) => { tmp.set(0, 0, z + grp.position.z - 500); root.localToWorld(tmp); tmp.project(camera); return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * Hh]; };
+    C.forEach(c => {
+      const g = groups[c.k]; const a = proj(c.z, g);
+      const left = c.side < 0, lx = left ? Math.max(120, a[0] - 190) : Math.min(W - 120, a[0] + 190), ly = a[1];
       c.el.className = 'callout' + (left ? ' l' : '') + (c.k === active ? ' active' : '');
-      c.el.style.left = (left ? lx - 210 : lx) + 'px'; c.el.style.top = (ly - 12) + 'px';
-      const col = c.k === active ? '#ff5a1f' : 'rgba(170,180,220,.45)';
-      c.line.setAttribute('x1', a[0]); c.line.setAttribute('y1', a[1]); c.line.setAttribute('x2', lx + (left ? 6 : -6)); c.line.setAttribute('y2', ly);
-      c.line.setAttribute('stroke', col); c.line.setAttribute('stroke-width', c.k === active ? 1.6 : 1);
-      c.dot.setAttribute('cx', a[0]); c.dot.setAttribute('cy', a[1]); c.dot.setAttribute('fill', c.k === active ? '#ff5a1f' : '#0b0f1f'); c.dot.setAttribute('stroke', c.k === active ? '#ff5a1f' : '#9aa6d8'); c.dot.setAttribute('stroke-width', 1.5);
+      c.el.style.left = (left ? lx - 210 : lx) + 'px'; c.el.style.top = (ly - 14) + 'px';
+      const col = c.k === active ? '#ff5a1f' : 'rgba(18,24,51,.35)';
+      c.line.setAttribute('x1', a[0]); c.line.setAttribute('y1', a[1]); c.line.setAttribute('x2', lx + (left ? 8 : -8)); c.line.setAttribute('y2', ly);
+      c.line.setAttribute('stroke', col); c.line.setAttribute('stroke-width', c.k === active ? 1.5 : 1);
+      c.dot.setAttribute('cx', a[0]); c.dot.setAttribute('cy', a[1]); c.dot.setAttribute('fill', c.k === active ? '#ff5a1f' : '#fff'); c.dot.setAttribute('stroke', c.k === active ? '#ff5a1f' : 'rgba(18,24,51,.5)'); c.dot.setAttribute('stroke-width', 1.3);
     });
   });
   onReady && onReady();
@@ -437,8 +494,10 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
     setExplode: e => state.explode = e,
     toggleXray: () => (state.xray = !state.xray),
     toggleSpin: () => (state.spin = !state.spin),
-    reset: () => { if (state.launch >= 0) return; camera.position.copy(home); controls.target.set(0, 0, 0); tilt.rotation.set(0, 0, -1.22); state.intro = 0; state.introOn = true; },
-    launch: () => { if (state.launch >= 0) return false; state.explode = 0; state.xray = false; state.launch = 0; return true; },
+    reset: () => { if (state.launch >= 0) return; tilt.rotation.set(0, 0, 0); camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT); },
+    launch: () => { if (state.launch >= 0) return false; state.explode = 0; state.xray = false; Object.values(groups).forEach(g => g.position.z = 0); tilt.rotation.set(0, 0, 0); state.launch = 0; return true; },
+    abort: () => { if (state.launch >= 0) { resetFlight(); onLaunch && onLaunch(null); } },
+    setSpeed: s => state.speed = s,
     get launching() { return state.launch >= 0; },
   };
 }
@@ -721,8 +780,8 @@ export async function initRecovery(canvas, { onStep } = {}) {
     let nf = 0, ns = 0;
     P.forEach(p => {
       if (!p.alive) return; const k = p.life / p.max;
-      if (p.smoke) { spos.set([p.x, p.y, p.z], ns * 3); const gcol = .45 + .35 * k; scol.set([gcol, gcol, gcol * 1.02], ns * 3); ns++; }
-      else { ppos.set([p.x, p.y, p.z], nf * 3); pcol.set([1, lerp(.85, .25, k), lerp(.25, .02, k)], nf * 3); nf++; }
+      if (p.smoke) { const j = ns * 3, gcol = .45 + .35 * k; spos[j] = p.x; spos[j + 1] = p.y; spos[j + 2] = p.z; scol[j] = gcol; scol[j + 1] = gcol; scol[j + 2] = gcol * 1.02; ns++; }
+      else { const j = nf * 3; ppos[j] = p.x; ppos[j + 1] = p.y; ppos[j + 2] = p.z; pcol[j] = 1; pcol[j + 1] = .85 - .6 * k; pcol[j + 2] = .25 - .23 * k; nf++; }
     });
     pg.setDrawRange(0, nf); pg.attributes.position.needsUpdate = pg.attributes.color.needsUpdate = true;
     smokeG.setDrawRange(0, ns); smokeG.attributes.position.needsUpdate = smokeG.attributes.color.needsUpdate = true;

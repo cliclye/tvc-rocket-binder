@@ -1,7 +1,7 @@
 /* "Fly it yourself" — keep a finless, unstable rocket upright with the gimbal.
    Arcade physics: real inertia, lever arm and gimbal stop, aero instability scaled ×0.3 so a human can fly it.
    Autopilot runs the firmware PID (pid.c port) on the same model. */
-import { pidNew, pidUpdate } from './sim.js?v=17';
+import { pidNew, pidUpdate, thrust as f15, BURN } from './sim.js?v=18';
 
 const D2R = Math.PI / 180, G = 9.80665;
 export function initGame(canvas, hud) {
@@ -14,15 +14,15 @@ export function initGame(canvas, hud) {
   const M = .964, I = .089, L = .379, CPARM = .52, AREF = Math.PI * .0381 ** 2;
   const GMAX = 6;                                        // gimbal stop (deg)
   let S, best = 0, mode = 'idle', auto = false, keys = { l: 0, r: 0 }, aim = null, rnd = mulberry(7);
-  try { best = +localStorage.getItem('tvc-game-best') || 0; } catch (e) {}
+  try { best = +localStorage.getItem('tvc-game-best-f15') || 0; } catch (e) {}
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function reset() {
     rnd = mulberry(Math.floor(Math.random() * 1e9));
-    S = { t: 0, th: (rnd() - .5) * 2 * D2R, w: 0, x: 0, vx: 0, h: 0, v: 0, del: 0, cmd: 0, wind: 0, gustT: 2, gust: 0, pid: pidNew(), trail: [], parts: [], clouds: [], score: 0, maxTilt: 0, msg: '' };
+    S = { lift: false, apo: 0, t: 0, th: (rnd() - .5) * 1.2 * D2R, w: 0, x: 0, vx: 0, h: 0, v: 0, del: 0, cmd: 0, wind: 0, gustT: 2, gust: 0, pid: pidNew(), trail: [], parts: [], clouds: [], score: 0, maxTilt: 0, msg: '' };
     for (let i = 0; i < 26; i++) S.clouds.push({ x: (rnd() - .5) * 220, y: 30 + rnd() * 900, s: .6 + rnd() * 1.4, d: .3 + rnd() * .7 });
   }
   reset();
-  const thrust = () => M * G * (S.h < 1 ? 2.2 : 1.55);   // long-burn "endless motor"
+  const mass = () => M - .06 * Math.min(1, S.t / BURN);  // 60 g of propellant burns off
 
   /* ---- input ---- */
   canvas.addEventListener('pointermove', e => { const r = canvas.getBoundingClientRect(); aim = ((e.clientX - r.left) / r.width - .5) * 2; });
@@ -42,28 +42,34 @@ export function initGame(canvas, hud) {
   const cfg = { kp: 18, ki: 2.2, kd: 2.0, ilim: .15, olim: 1, rl: 28, dcut: 20 };
   function step(dt) {
     S.t += dt;
-    // gusts get stronger with altitude
-    S.gustT -= dt; if (S.gustT < 0) { S.gust = (rnd() - .5) * 2 * (3 + Math.min(9, S.h / 25)); S.gustT = .8 + rnd() * 1.8; }
+    const T = S.t < BURN ? f15(S.t) : 0, m = mass();
+    if (!S.lift) { if (T > m * G) S.lift = true; else return; }         // sits on the rail until thrust > weight (≈0.29 s)
+    S.gustT -= dt; if (S.gustT < 0) { S.gust = (rnd() - .5) * 2 * (1.5 + Math.min(3.5, S.h / 12)); S.gustT = .8 + rnd() * 1.6; }
     S.wind += (S.gust - S.wind) * Math.min(1, dt * 2.2);
-    // command: keyboard > autopilot > mouse
-    let target;
-    if (keys.l || keys.r) target = (keys.r - keys.l) * GMAX;
-    else if (auto) { if (Math.round(S.t * 1000) % 5 === 0) S.cmd = pidUpdate(S.pid, cfg, 0, S.th + (rnd() - .5) * .002, .005); target = S.cmd * 4.7 / 4.7 * GMAX * .78; }
-    else target = aim == null ? 0 : aim * GMAX;                                     // steer the nose toward the pointer
+    const boost = S.t < BURN;
+    let target = 0;
+    if (boost) {
+      if (keys.l || keys.r) target = (keys.r - keys.l) * GMAX;
+      else if (auto) { if (Math.round(S.t * 1000) % 5 === 0) S.cmd = pidUpdate(S.pid, cfg, 0, S.th + (rnd() - .5) * .002, .005); target = S.cmd * GMAX * .78; }
+      else target = aim == null ? 0 : aim * GMAX;                       // steer the nose toward the pointer
+    }
     target = Math.max(-GMAX, Math.min(GMAX, target));
     const lim = 160 * dt; S.del += Math.max(-lim, Math.min(lim, target - S.del));
-    const T = thrust(), D = .5 * 1.2 * S.v * Math.abs(S.v) * .6 * AREF;
-    const alpha = S.v > 1 ? S.th - Math.atan2(S.wind - S.vx, S.v) : 0;
+    const D = .5 * 1.2 * S.v * Math.abs(S.v) * .6 * AREF;
+    const alpha = Math.abs(S.v) > 1 ? S.th - Math.atan2(S.wind - S.vx, Math.abs(S.v)) : 0;
     const Maero = .3 * .5 * 1.2 * (S.v * S.v + S.wind * S.wind) * AREF * 2 * alpha * CPARM;
     const Mtvc = T * Math.sin(S.del * D2R) * L;
-    S.w += (Mtvc + Maero) / I * dt; S.w *= (1 - .15 * dt); S.th += S.w * dt;
-    const acc = (T - D) / M - G * Math.cos(S.th);
-    S.v = Math.max(0, Math.min(40, S.v + acc * dt)); S.h += S.v * Math.cos(S.th) * dt;
-    S.vx += (Math.sin(S.th) * T / M - S.vx * .4 + (S.wind - S.vx) * .05) * dt; S.x += S.vx * dt;
-    S.maxTilt = Math.max(S.maxTilt, Math.abs(S.th) / D2R);
-    if (Math.abs(S.th) > 25 * D2R && mode === 'fly') { mode = 'crash'; S.msg = 'TILT > 25° — FAULT'; boom(); finish(); }
+    if (S.h < 1) S.w = 0;                                                 // 1 m launch rail
+    else { S.w += (Mtvc + Maero) / I * dt; S.w *= (1 - .15 * dt); S.th += S.w * dt; }
+    const acc = (T - D) / m - G * Math.cos(S.th);
+    S.v += acc * dt; S.h = Math.max(0, S.h + S.v * Math.cos(S.th) * dt);
+    S.vx += (Math.sin(S.th) * T / m - S.vx * .4 + (S.wind - S.vx) * .05) * dt; S.x += S.vx * dt;
+    S.apo = Math.max(S.apo, S.h);
+    if (boost) S.maxTilt = Math.max(S.maxTilt, Math.abs(S.th) / D2R);
+    if (boost && Math.abs(S.th) > 25 * D2R && mode === 'fly') { mode = 'crash'; S.msg = 'TILT > 25° — TVC FAULT'; boom(); finish(); }
+    if (!boost && S.v * Math.cos(S.th) <= 0 && mode === 'fly') { mode = 'done'; S.msg = `APOGEE ${S.apo.toFixed(1)} m`; finish(); }
   }
-  function finish() { S.score = Math.floor(S.h); if (!auto && S.score > best) { best = S.score; try { localStorage.setItem('tvc-game-best', best); } catch (e) {} } }
+  function finish() { S.score = Math.round(S.apo * 10) / 10; if (!auto && S.score > best) { best = S.score; try { localStorage.setItem('tvc-game-best-f15', best); } catch (e) {} } }
   function boom() { for (let i = 0; i < 160; i++) { const a = rnd() * 6.28, s = 4 + rnd() * 14; S.parts.push({ x: S.x, y: S.h, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, life: .8 + rnd() * .9, k: 'boom' }); } }
 
   /* ---- render ---- */
@@ -72,9 +78,9 @@ export function initGame(canvas, hud) {
     requestAnimationFrame(frame);
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     if (!inView && mode !== 'fly') return;
-    if (mode === 'fly') { for (let i = 0; i < Math.round(dt * 1000); i++) step(.001); S.score = Math.floor(S.h); }
+    if (mode === 'fly') { for (let i = 0; i < Math.round(dt * 1000); i++) step(.001); }
     // particles
-    if (mode === 'fly') {
+    if (mode === 'fly' && S.lift && S.t < BURN) {
       const nx = S.x - Math.sin(S.th) * .55, ny = S.h - Math.cos(S.th) * .55, pa = S.th + S.del * D2R * 2.2;
       for (let i = 0; i < 6; i++) S.parts.push({ x: nx, y: ny, vx: -Math.sin(pa) * (14 + rnd() * 10) + (rnd() - .5) * 3, vy: -Math.cos(pa) * (14 + rnd() * 10) + S.v * .2, t: 0, life: .18 + rnd() * .2, k: 'fire' });
       if (rnd() < .7) S.parts.push({ x: nx, y: ny, vx: (rnd() - .5) * 2 + S.wind * .3, vy: (rnd() - .5) * 2, t: 0, life: 3 + rnd() * 2, k: 'smoke', s: .5 + rnd() });
@@ -83,7 +89,7 @@ export function initGame(canvas, hud) {
     S.parts = S.parts.filter(p => p.t < p.life);
     draw();
     // HUD
-    hud({ mode, alt: S.h, v: S.v, tilt: S.th / D2R, gim: S.del, wind: S.wind, best, score: S.score, auto, t: S.t, msg: S.msg });
+    hud({ mode, alt: S.h, v: S.v, tilt: S.th / D2R, gim: S.del, wind: S.wind, best, score: S.score, auto, t: S.t, msg: S.msg, phase: !S.lift ? 'ON RAIL' : S.t < BURN ? 'BOOST · TVC ON' : mode === 'fly' ? 'COAST · TVC OFF' : 'APOGEE', maxTilt: S.maxTilt });
   }
   requestAnimationFrame(frame);
 
@@ -99,7 +105,7 @@ export function initGame(canvas, hud) {
     if (k > .15) { ctx.fillStyle = `rgba(255,255,255,${(k - .15) * .9})`; for (let i = 0; i < 120; i++) { const x = (i * 137.5 + camX * 2) % W, y = (i * 71.3 + camY * 3) % H; ctx.fillRect((x + W) % W, (y + H) % H, 1.4, 1.4); } }
     // altitude ladder
     ctx.strokeStyle = `rgba(${k > .5 ? '255,255,255' : '20,24,51'},.12)`; ctx.fillStyle = `rgba(${k > .5 ? '255,255,255' : '20,24,51'},.45)`; ctx.font = '11px JetBrains Mono, monospace'; ctx.textAlign = 'right';
-    for (let m = Math.floor(camY / 10) * 10 - 20; m < camY + H / px; m += 10) { if (m < 0) continue; const y = sy(m); ctx.beginPath(); ctx.moveTo(W - 60, y); ctx.lineTo(W - 14, y); ctx.stroke(); ctx.fillText(m + ' m', W - 64, y + 4); }
+    for (let m = Math.floor(camY / 5) * 5 - 10; m < camY + H / px; m += 5) { if (m < 0) continue; const y = sy(m); ctx.beginPath(); ctx.moveTo(W - 60, y); ctx.lineTo(W - 14, y); ctx.stroke(); ctx.fillText(m + ' m', W - 64, y + 4); }
     // clouds (parallax)
     S.clouds.forEach(c => { const y = H * .62 - (c.y - camY * c.d) * px * .6; if (y < -80 || y > H + 80) return; const x = ((W / 2 + (c.x - camX * c.d) * px * .5) % (W + 300) + W + 300) % (W + 300) - 150;
       ctx.fillStyle = `rgba(255,255,255,${.55 * (1 - k)})`; for (let j = 0; j < 4; j++) { ctx.beginPath(); ctx.ellipse(x + j * 22 * c.s, y + (j % 2) * 6, 34 * c.s, 15 * c.s, 0, 0, 7); ctx.fill(); } });
@@ -119,7 +125,7 @@ export function initGame(canvas, hud) {
         const c = kk < .3 ? '255,245,210' : kk < .6 ? '255,170,60' : '230,80,30'; ctx.fillStyle = `rgba(${c},${1 - kk})`; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
     });
     // rocket
-    if (mode !== 'crash' || S.t < .1) drawRocket(sx(S.x), sy(S.h), S.th, S.del, mode === 'fly', px);
+    if (mode !== 'crash' || S.t < .1) drawRocket(sx(S.x), sy(S.h), S.th, S.del, mode === 'fly' && S.lift && S.t < BURN, px);
     // wind arrow
     const wa = S.wind; ctx.save(); ctx.translate(70, 46); ctx.fillStyle = k > .5 ? '#fff' : '#121833'; ctx.font = '600 10px JetBrains Mono, monospace'; ctx.textAlign = 'left'; ctx.fillText('WIND', -36, 4);
     ctx.strokeStyle = '#6a4cff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(10, 0); ctx.lineTo(10 + wa * 6, 0); ctx.stroke();

@@ -6,7 +6,7 @@
 <title>TVC Rocket V5.7 — Technical Binder</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800;1,900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=17">
+<link rel="stylesheet" href="css/style.css?v=18">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -15,16 +15,15 @@
 </script>
 </head>
 <body>
-<div id="loader"><div class="ld-in"><div class="ld-num" id="ldNum">T−3</div><div class="ld-bar"><i id="ldBar"></i></div><div class="ld-msg" id="ldMsg">LOADING CAD MESHES</div></div></div>
 <div id="scrollBar"></div>
-<div id="cRing"></div><div id="cDot"></div>
+
 
 <header class="topbar">
   <a class="brand" href="#top"><span class="b1">TVC</span><span class="b2">ROCKET</span><span class="sep"></span><span class="b3">V5.7 BINDER</span></a>
   <nav>
     <a href="#mechanical">Mechanical</a>
     <a href="#s-recovery">Ejection Animation</a>
-    <a href="#s-game" class="hot">Fly It</a>
+    <a href="#s-game">Fly It</a>
     <a href="#software">Software</a>
     <a href="#analysis">Analysis</a>
     <a href="#iterations">Iterations</a>
@@ -33,7 +32,7 @@
 </header>
 
 <!-- ============================ HERO ============================ -->
-<section class="hero dark" id="top">
+<section class="hero field" id="top">
   <div class="eyebrow">THRUST VECTOR CONTROLLED MODEL ROCKET &nbsp;|&nbsp; EASYTVC FLIGHT COMPUTER</div>
   <h1 class="title">TVC ROCKET V5.7</h1>
   <div class="hero-stage" id="heroStage">
@@ -45,7 +44,9 @@
     <div class="hero-count" id="heroCount"></div>
   </div>
   <div class="hero-controls">
-    <button class="launch-btn" id="launchBtn"><span class="lb-ring"></span><span>▲ LAUNCH</span></button>
+    <button class="launch-btn" id="launchBtn">Launch</button>
+    <div class="toggle speed" id="launchSpeed"><button class="on" data-s="1">Real time</button><button data-s="2">2×</button></div>
+    <button class="pill" id="launchAbort" hidden>Stop</button>
     <label class="ctl">Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
     <button class="pill" id="xray">X-ray airframe</button>
     <button class="pill" id="spin">Auto-rotate</button>
@@ -59,7 +60,6 @@
     <div><b>18 / 2.2 / 2.0</b><span>KP / KI / KD</span></div>
     <div><b>40 / 40</b><span>Monte Carlo flights OK</span></div>
   </div>
-  <div class="ticker"><div class="tk-track" id="ticker"></div></div>
 </section>
 
 <!-- ============================ INDEX ============================ -->
@@ -110,7 +110,7 @@
     </div>
     <div class="readout" id="tvcReadout"></div>
     <div class="toggle" id="tvcMode">
-      <button class="on" data-m="all">Full mount</button><button data-m="links">Linkage only</button><button data-m="sweep">Sweep ±6°</button><button data-m="steer">🕹 Steer with mouse</button>
+      <button class="on" data-m="all">Full mount</button><button data-m="links">Linkage only</button><button data-m="sweep">Sweep ±6°</button><button data-m="steer">Steer with mouse</button>
     </div>
   </div>
   <div class="copy">
@@ -289,18 +289,18 @@
   <div class="copy wide">
     <div class="num">09 · CONTROLS</div>
     <h2>Fly It Yourself.</h2>
-    <p class="lead">You are the flight computer. This rocket has no fins, so it starts falling over the moment it leaves the rail, and the only thing you control is where the motor points. Keep it under 25° of tilt and climb as high as you can. Then hand it to the firmware's PID and watch how easy it makes it look.</p>
+    <p class="lead">You are the flight computer for one F15 burn. The rocket has no fins, so it starts falling over as soon as it leaves the 1 m rail. For 3.45 s you can point the motor; after burnout TVC switches off and it coasts to apogee. Keep it under 25° and fly it straight. A perfect flight peaks at about 57 m.</p>
     <div class="game">
       <canvas id="gameCanvas"></canvas>
       <div class="g-hud" id="gHud"></div>
       <div class="g-over" id="gOver"></div>
       <div class="g-bar">
-        <button class="pill solid" id="gStart">▶ Launch (Space)</button>
+        <button class="pill solid" id="gStart">Launch (Space)</button>
         <button class="pill" id="gAuto">Autopilot: OFF</button>
         <span class="g-help">Mouse: point where the nose should go · ← → / A D: full gimbal · Touch: tap & drag</span>
       </div>
     </div>
-    <p class="note">Arcade physics: real inertia (0.089 kg·m²), lever arm (0.379 m), ±6° gimbal stop and MG90D slew, with aerodynamic instability scaled to 30 % so a human can fly it. Gusts grow with altitude. Autopilot runs the same PID gains as the flight firmware (18 / 2.2 / 2.0).</p>
+    <p class="note">Same model as the sandbox: F15 thrust curve, 964 g with 60 g of propellant burning off, 0.089 kg·m², 0.379 m lever arm, ±6° gimbal stop and MG90D slew. Aerodynamic instability is scaled to 30 % so a person can react in time, and gusts reach about 5 m/s near apogee. Autopilot runs the flight firmware's gains (18 / 2.2 / 2.0) and peaks at 56.9 m.</p>
   </div>
 </section>
 
@@ -379,6 +379,6 @@
 <footer class="foot wrap">TVC Rocket · technical binder generated from ~/Rocket (CAD V5.7, EasyTVC-Firmware, OpenRocket, build notes) · Nov 2026</footer>
 
 <div class="tooltip" id="tip"></div>
-<script type="module" src="js/main.js?v=17"></script>
+<script type="module" src="js/main.js?v=18"></script>
 </body>
 </html>
