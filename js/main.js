@@ -1,5 +1,7 @@
-import { initHero, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=16';
-import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=16';
+import { initHero, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=17';
+import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=17';
+import { initFX, loader } from './fx.js?v=17';
+import { initGame } from './game.js?v=17';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -19,20 +21,54 @@ $('#printBtn').addEventListener('click', e => { e.preventDefault(); window.print
 /* ===================== index ===================== */
 const IDX = [
   ['MECHANICAL', [['01', 'Airframe', 's-airframe'], ['02', 'Thrust Vector Mount', 's-tvc'], ['03', 'Avionics Bay', 's-avionics'], ['04', 'Recovery — animated ejection', 's-recovery']]],
-  ['SOFTWARE', [['05', 'Flight Firmware', 's-arch'], ['06', 'Flight State Machine', 's-fsm'], ['07', 'Source', 's-code'], ['08', 'Control Loop Sandbox', 's-pid']]],
-  ['ANALYSIS', [['09', 'Flight Profile', 's-traj'], ['10', 'Motor Trade Study', 's-motor'], ['11', 'Mass & Stability', 's-mass']]],
-  ['PROTOTYPING', [['12', 'Iterations', 's-iter'], ['13', 'Before First Flight', 's-open']]],
+  ['SOFTWARE', [['05', 'Flight Firmware', 's-arch'], ['06', 'Flight State Machine', 's-fsm'], ['07', 'Source', 's-code'], ['08', 'Control Loop Sandbox', 's-pid'], ['09', 'Fly It Yourself 🎮', 's-game']]],
+  ['ANALYSIS', [['10', 'Flight Profile', 's-traj'], ['11', 'Motor Trade Study', 's-motor'], ['12', 'Mass & Stability', 's-mass']]],
+  ['PROTOTYPING', [['13', 'Iterations', 's-iter'], ['14', 'Before First Flight', 's-open']]],
 ];
 $('#idx').innerHTML = IDX.map(([h, rows]) => `<div class="idx-h">${h}</div>` + rows.map(([n, t, id]) => `<a class="idx-row" href="#${id}"><span>${n}</span>${t}</a>`).join('')).join('');
 
 /* ===================== hero 3D ===================== */
-initHero($('#heroCanvas'), { calloutsEl: $('#heroCallouts'), linesEl: $('#heroLines'), onReady: () => $('#heroLoading').remove() })
-  .then(h => {
-    $('#explode').addEventListener('input', e => h.setExplode(+e.target.value));
-    $('#xray').addEventListener('click', e => e.target.classList.toggle('on', h.toggleXray()));
-    $('#spin').addEventListener('click', e => e.target.classList.toggle('on', h.toggleSpin()));
-    $('#heroReset').addEventListener('click', () => { h.reset(); $('#explode').value = 0; h.setExplode(0); });
-  }).catch(err => { $('#heroLoading').textContent = '3D needs an internet connection for three.js (' + err.message + ')'; console.error(err); });
+const heroP = initHero($('#heroCanvas'), {
+  calloutsEl: $('#heroCallouts'), linesEl: $('#heroLines'), onReady: () => $('#heroLoading').remove(),
+  onLaunch: st => {
+    const hud = $('#heroHud'), cnt = $('#heroCount'), stage = $('#heroStage');
+    if (!st) { hud.classList.remove('on'); cnt.textContent = ''; stage.classList.remove('launching'); $('#launchBtn').classList.remove('busy'); return; }
+    stage.classList.add('launching'); hud.classList.add('on');
+    const c = st.count ? String(st.count) : (st.ts > -0.1 && st.ts < 0.7 ? 'LIFTOFF' : '');
+    if (cnt.dataset.v !== c) { cnt.dataset.v = c; cnt.textContent = c; cnt.classList.remove('pop'); void cnt.offsetWidth; if (c) cnt.classList.add('pop'); }
+    const T = st.ts >= 0 ? `T+${st.ts.toFixed(2)}` : `T−${Math.max(0, -st.ts).toFixed(1)}`;
+    hud.innerHTML = `<div class="hh-st">${st.st}</div><div class="hh-t">${T}<span>s</span></div>
+      <div class="hh-g"><div><b>${st.alt.toFixed(1)}</b><span>ALT m</span></div><div><b>${st.vel.toFixed(1)}</b><span>VEL m/s</span></div>
+      <div><b>${st.thr.toFixed(1)}</b><span>THRUST N</span></div><div><b>${st.gim.toFixed(1)}°</b><span>GIMBAL</span></div></div>
+      <div class="hh-bar"><i style="width:${Math.min(100, st.alt / 57 * 100)}%"></i></div><div class="hh-note">numbers from the F15 trajectory sim · TVC holding vertical</div>`;
+  }
+});
+heroP.then(h => {
+  $('#explode').addEventListener('input', e => h.setExplode(+e.target.value));
+  $('#xray').addEventListener('click', e => e.target.classList.toggle('on', h.toggleXray()));
+  $('#spin').addEventListener('click', e => e.target.classList.toggle('on', h.toggleSpin()));
+  $('#heroReset').addEventListener('click', () => { h.reset(); $('#explode').value = 0; h.setExplode(0); });
+  $('#launchBtn').addEventListener('click', () => { $('#explode').value = 0; if (h.launch()) $('#launchBtn').classList.add('busy'); });
+}).catch(err => { $('#heroLoading').textContent = '3D needs an internet connection for three.js (' + err.message + ')'; console.error(err); });
+loader(heroP);
+initFX();
+$('#ticker').innerHTML = (t => t + t)(['KP 18', 'KI 2.2', 'KD 2.0', '200 Hz CONTROL LOOP', '±6° GIMBAL', '964 g LIFTOFF', '−6.8 CAL', 'STM32F405 @ 168 MHz', 'BMI088 IMU', 'ESTES F15 · 49.6 N·s', 'APOGEE ≈ 57 m', '40 / 40 MONTE CARLO', 'BPS PYRO PISTON', '30″ CHUTE · 6.3 m/s', 'XIAO ESP32-C3 TELEMETRY', 'K-9 V8 GIMBAL · MG90D']
+  .map(x => `<span>${x}</span><i>◆</i>`).join(''));
+
+/* ===================== Fly it yourself ===================== */
+(() => {
+  const game = initGame($('#gameCanvas'), st => {
+    $('#gHud').innerHTML = `<div><b>${st.alt.toFixed(0)}</b><span>ALT m</span></div><div><b>${st.v.toFixed(1)}</b><span>VEL m/s</span></div>
+      <div class="${Math.abs(st.tilt) > 15 ? 'warn' : ''}"><b>${st.tilt.toFixed(1)}°</b><span>TILT</span><i style="width:${Math.min(100, Math.abs(st.tilt) / 25 * 100)}%"></i></div>
+      <div><b>${st.gim.toFixed(1)}°</b><span>GIMBAL</span></div><div><b>${st.wind.toFixed(1)}</b><span>WIND m/s</span></div><div><b>${st.best}</b><span>BEST m</span></div>`;
+    const o = $('#gOver');
+    if (st.mode === 'idle') o.innerHTML = `<h3>READY ON THE PAD</h3><p>Click, tap or press Space to launch</p>`;
+    else if (st.mode === 'crash') o.innerHTML = `<h3>${st.msg}</h3><p>You reached <b>${st.score} m</b>${st.auto ? ' on autopilot' : ''} · best ${st.best} m</p><p>Click or Space to fly again</p>`;
+    o.classList.toggle('on', st.mode !== 'fly');
+  });
+  $('#gStart').addEventListener('click', () => game.start());
+  $('#gAuto').addEventListener('click', e => { game.setAuto(!game.auto); e.target.textContent = 'Autopilot: ' + (game.auto ? 'ON (firmware PID)' : 'OFF'); e.target.classList.toggle('solid', game.auto); });
+})();
 
 /* ===================== TVC viewer ===================== */
 initTVC($('#tvcCanvas')).then(tv => {

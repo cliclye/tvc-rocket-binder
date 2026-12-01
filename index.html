@@ -6,7 +6,7 @@
 <title>TVC Rocket V5.7 — Technical Binder</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800;1,900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=16">
+<link rel="stylesheet" href="css/style.css?v=17">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -15,12 +15,16 @@
 </script>
 </head>
 <body>
+<div id="loader"><div class="ld-in"><div class="ld-num" id="ldNum">T−3</div><div class="ld-bar"><i id="ldBar"></i></div><div class="ld-msg" id="ldMsg">LOADING CAD MESHES</div></div></div>
+<div id="scrollBar"></div>
+<div id="cRing"></div><div id="cDot"></div>
 
 <header class="topbar">
   <a class="brand" href="#top"><span class="b1">TVC</span><span class="b2">ROCKET</span><span class="sep"></span><span class="b3">V5.7 BINDER</span></a>
   <nav>
     <a href="#mechanical">Mechanical</a>
     <a href="#s-recovery">Ejection Animation</a>
+    <a href="#s-game" class="hot">Fly It</a>
     <a href="#software">Software</a>
     <a href="#analysis">Analysis</a>
     <a href="#iterations">Iterations</a>
@@ -29,7 +33,7 @@
 </header>
 
 <!-- ============================ HERO ============================ -->
-<section class="hero" id="top">
+<section class="hero dark" id="top">
   <div class="eyebrow">THRUST VECTOR CONTROLLED MODEL ROCKET &nbsp;|&nbsp; EASYTVC FLIGHT COMPUTER</div>
   <h1 class="title">TVC ROCKET V5.7</h1>
   <div class="hero-stage" id="heroStage">
@@ -37,8 +41,11 @@
     <svg class="callout-lines" id="heroLines"></svg>
     <div class="callouts" id="heroCallouts"></div>
     <div class="loading" id="heroLoading">Loading CAD meshes…</div>
+    <div class="hero-hud" id="heroHud"></div>
+    <div class="hero-count" id="heroCount"></div>
   </div>
   <div class="hero-controls">
+    <button class="launch-btn" id="launchBtn"><span class="lb-ring"></span><span>▲ LAUNCH</span></button>
     <label class="ctl">Explode <input type="range" id="explode" min="0" max="1" step="0.01" value="0"></label>
     <button class="pill" id="xray">X-ray airframe</button>
     <button class="pill" id="spin">Auto-rotate</button>
@@ -52,6 +59,7 @@
     <div><b>18 / 2.2 / 2.0</b><span>KP / KI / KD</span></div>
     <div><b>40 / 40</b><span>Monte Carlo flights OK</span></div>
   </div>
+  <div class="ticker"><div class="tk-track" id="ticker"></div></div>
 </section>
 
 <!-- ============================ INDEX ============================ -->
@@ -277,12 +285,31 @@
   </div>
 </section>
 
+<section class="chapter wrap full" id="s-game">
+  <div class="copy wide">
+    <div class="num">09 · CONTROLS</div>
+    <h2>Fly It Yourself.</h2>
+    <p class="lead">You are the flight computer. This rocket has no fins, so it starts falling over the moment it leaves the rail, and the only thing you control is where the motor points. Keep it under 25° of tilt and climb as high as you can. Then hand it to the firmware's PID and watch how easy it makes it look.</p>
+    <div class="game">
+      <canvas id="gameCanvas"></canvas>
+      <div class="g-hud" id="gHud"></div>
+      <div class="g-over" id="gOver"></div>
+      <div class="g-bar">
+        <button class="pill solid" id="gStart">▶ Launch (Space)</button>
+        <button class="pill" id="gAuto">Autopilot: OFF</button>
+        <span class="g-help">Mouse: point where the nose should go · ← → / A D: full gimbal · Touch: tap & drag</span>
+      </div>
+    </div>
+    <p class="note">Arcade physics: real inertia (0.089 kg·m²), lever arm (0.379 m), ±6° gimbal stop and MG90D slew, with aerodynamic instability scaled to 30 % so a human can fly it. Gusts grow with altitude. Autopilot runs the same PID gains as the flight firmware (18 / 2.2 / 2.0).</p>
+  </div>
+</section>
+
 <!-- ============================ ANALYSIS ============================ -->
 <div id="analysis" class="anchor"></div>
 
 <section class="chapter wrap full" id="s-traj">
   <div class="copy wide">
-    <div class="num">09 · ANALYSIS</div>
+    <div class="num">10 · ANALYSIS</div>
     <h2>Flight Profile.</h2>
     <p class="lead">F15-0 from a 1 m guide in calm air. Hover the chart; bands show the firmware state the board would be in.</p>
     <canvas id="trajPlot" class="chart" width="1100" height="380"></canvas>
@@ -298,7 +325,7 @@
 
 <section class="chapter wrap full" id="s-motor">
   <div class="copy wide">
-    <div class="num">10 · ANALYSIS</div>
+    <div class="num">11 · ANALYSIS</div>
     <h2>Motor Trade Study.</h2>
     <p class="lead">The blocker: Estes rates the F15-0 for 539 g max liftoff; V5 is ~904–964 g. 40 29 mm motors were flown on the same airframe in OpenRocket. Point size = burn time.</p>
     <div class="filters" id="motorFilters"></div>
@@ -312,7 +339,7 @@
     <div class="toggle" id="verToggle"><button data-v="0">V5.1</button><button data-v="1">V5.3</button><button class="on" data-v="2">V5.5</button></div>
     <div class="readout" id="cgInfo"></div></div>
   <div class="copy">
-    <div class="num">11 · ANALYSIS</div>
+    <div class="num">12 · ANALYSIS</div>
     <h2>Mass &amp; Stability.</h2>
     <p class="lead">Finless means the centre of pressure sits near the nose, ~7 calibers ahead of the CG. The gimbal, 380 mm behind the CG, is the only thing holding the rocket straight.</p>
     <div id="massBars" class="bars"></div>
@@ -331,7 +358,7 @@
 
 <section class="chapter wrap full" id="s-iter">
   <div class="copy wide">
-    <div class="num">12 · PROTOTYPING</div>
+    <div class="num">13 · PROTOTYPING</div>
     <h2>Iterations.</h2>
     <p class="lead">Fifteen days, eleven revisions. Click a version.</p>
     <div class="timeline" id="timeline"></div>
@@ -341,7 +368,7 @@
 
 <section class="chapter wrap full" id="s-open">
   <div class="copy wide">
-    <div class="num">13 · READINESS</div>
+    <div class="num">14 · READINESS</div>
     <h2>Before First Flight.</h2>
     <p class="lead">Open items from the V5.5–V5.7 reviews. Tick them off as they close — the list is saved in this browser.</p>
     <div id="checklist" class="checklist"></div>
@@ -352,6 +379,6 @@
 <footer class="foot wrap">TVC Rocket · technical binder generated from ~/Rocket (CAD V5.7, EasyTVC-Firmware, OpenRocket, build notes) · Nov 2026</footer>
 
 <div class="tooltip" id="tip"></div>
-<script type="module" src="js/main.js?v=16"></script>
+<script type="module" src="js/main.js?v=17"></script>
 </body>
 </html>

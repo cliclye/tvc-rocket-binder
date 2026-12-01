@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { buildEasyTVC, buildBattery } from './board.js?v=16';
+import { buildEasyTVC, buildBattery } from './board.js?v=17';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { runTrajectory } from './sim.js?v=17';
 
 const D2R = Math.PI / 180;
 const loader = new STLLoader();
@@ -50,7 +55,7 @@ function box(sx, sy, sz, cx, cy, cz, color) {
 }
 
 /* ---------- renderer helper ---------- */
-function makeView(canvas, { fov = 30, near = 1, far = 20000 } = {}) {
+function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg = null } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -58,7 +63,15 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000 } = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+  if (bg !== null) scene.background = new THREE.Color(bg);
   const camera = new THREE.PerspectiveCamera(fov, 1, near, far);
+  let composer = null, bloomPass = null;
+  if (bloom) {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.95, 0.55, 0.78);
+    composer.addPass(bloomPass); composer.addPass(new OutputPass());
+  }
   scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d4c8, 0.7));
   const d1 = new THREE.DirectionalLight(0xffffff, 1.3); d1.position.set(400, 800, 600); scene.add(d1);
   const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-600, -200, -400); scene.add(d2);
@@ -71,6 +84,7 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000 } = {}) {
     if (!w || !h) return;
     if (canvas.width !== Math.round(w * renderer.getPixelRatio())) {
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+      if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
     }
   }
   function loop(t) {
@@ -79,10 +93,10 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000 } = {}) {
     resize();
     frameFns.forEach(f => f(t));
     controls.update();
-    renderer.render(scene, camera);
+    composer ? composer.render() : renderer.render(scene, camera);
   }
   requestAnimationFrame(loop);
-  return { renderer, scene, camera, controls, onFrame: f => frameFns.push(f) };
+  return { renderer, scene, camera, controls, bloomPass, onFrame: f => frameFns.push(f) };
 }
 
 /* CAD frame (z up, mm) -> three (y up) */
@@ -172,9 +186,23 @@ async function buildTVC() {
 /* ================================================================
    HERO: whole rocket
    ================================================================ */
-export async function initHero(canvas, { onReady, calloutsEl, linesEl }) {
-  const v = makeView(canvas, { fov: 26 });
+export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch }) {
+  const v = makeView(canvas, { fov: 26, far: 200000, bloom: true, bg: 0x04060e });
   const { scene, camera, controls } = v;
+  /* deep-space stage: rim light, starfield, nebula glows */
+  const rim = new THREE.DirectionalLight(0x7d8bff, 2.2); rim.position.set(-900, 300, -1200); scene.add(rim);
+  const warm = new THREE.DirectionalLight(0xffb48a, 0.9); warm.position.set(900, -400, 600); scene.add(warm);
+  const space = new THREE.Group(); scene.add(space);
+  { const N = 5000, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, r = 30000 + Math.random() * 30000, q = Math.sqrt(1 - u * u);
+      pos.set([r * q * Math.cos(th), r * u, r * q * Math.sin(th)], i * 3);
+      const t = Math.random(), c = t < .08 ? [1, .75, .55] : t < .2 ? [.7, .78, 1] : [1, 1, 1], b = .45 + Math.random() * .55; col.set(c.map(x => x * b), i * 3); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    space.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: .95, depthWrite: false })));
+    const tex = glowTex();
+    [[0x6a4cff, -14000, 5000, -30000, 26000, .22], [0xff5a1f, 16000, -6000, -32000, 22000, .14], [0x2a8cff, 2000, 12000, -36000, 30000, .12]].forEach(([c, x, y, z, s2, o]) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: c, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending })); sp.position.set(x, y, z); sp.scale.setScalar(s2); space.add(sp); });
+  }
   const tilt = new THREE.Group(); tilt.rotation.z = -1.22; scene.add(tilt);
   const root = cadRoot(); tilt.add(root);
   const cad = new THREE.Group(); cad.position.z = -500; root.add(cad);
@@ -263,21 +291,132 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl }) {
     if (k !== active) setActive(k);
   });
 
-  const state = { explode: 0, xray: false, x: 0, spin: false };
+  const state = { explode: 0, xray: false, x: 0, spin: false, intro: 0, introOn: true, launch: -1 };
   camera.position.set(0, 140, 1550); controls.target.set(0, 0, 0); controls.update();
   const home = camera.position.clone();
   const tmp = new THREE.Vector3();
-  v.onFrame(() => {
-    if (state.spin) tilt.rotation.y += 0.004;
+  const order = ['tvc', 'baffle', 'lower', 'avionics', 'battery', 'coupler', 'upper', 'piston', 'chute', 'nose'];
+
+  /* launch pad + 1010 rail (only during a launch) */
+  const pad = new THREE.Group(); pad.visible = false; scene.add(pad);
+  { const plate = new THREE.Mesh(new THREE.CylinderGeometry(340, 380, 30, 64), mat(0x2b2f3a, { metalness: .6, roughness: .45 })); plate.position.y = -521; pad.add(plate);
+    const blast = new THREE.Mesh(new THREE.CylinderGeometry(120, 120, 4, 48), mat(0x111111, { roughness: .9 })); blast.position.y = -505.5; pad.add(blast);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(25.4, 1700, 25.4), mat(0xc4c8cc, { metalness: .8, roughness: .3 })); rail.position.set(42, 300, -42); pad.add(rail);
+    for (let i = 0; i < 3; i++) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 900, 12), mat(0x5b6070, { metalness: .6 })); const a = i * 2.094;
+      leg.position.set(Math.cos(a) * 420, -900, Math.sin(a) * 420); leg.lookAt(0, -520, 0); leg.rotateX(Math.PI / 2); pad.add(leg); } }
+
+  /* exhaust (additive, blooms) + smoke (lingers as a trail) — world space */
+  const tex = glowTex();
+  function pSystem(N, size, blending, opacity) {
+    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), P = [];
+    for (let i = 0; i < N; i++) P.push({ a: false });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ size, map: tex, vertexColors: true, transparent: true, opacity, depthWrite: false, blending }));
+    pts.frustumCulled = false; scene.add(pts);
+    return { P, g, pos, col, pts };
+  }
+  const fire = pSystem(2600, 46, THREE.AdditiveBlending, 1), smoke = pSystem(1800, 150, THREE.NormalBlending, .5);
+  const nozzleLight = new THREE.PointLight(0xff8a3a, 0, 4000, 1.4); scene.add(nozzleLight);
+  function emit(sys, n, o, dir, spd, spread, life, kind) {
+    for (const p of sys.P) { if (n <= 0) break; if (p.a) continue; n--;
+      const r = () => (Math.random() - .5) * 2;
+      p.a = true; p.k = kind; p.t = 0; p.life = life * (.6 + Math.random() * .8);
+      p.x = o.x + r() * 6; p.y = o.y + r() * 6; p.z = o.z + r() * 6;
+      const s2 = spd * (.7 + Math.random() * .6);
+      p.vx = dir.x * s2 + r() * spread; p.vy = dir.y * s2 + r() * spread; p.vz = dir.z * s2 + r() * spread; }
+  }
+  function stepSys(sys, dt, fn) {
+    let n = 0;
+    for (const p of sys.P) { if (!p.a) continue; p.t += dt; if (p.t > p.life) { p.a = false; continue; }
+      fn(p, dt); sys.pos.set([p.x, p.y, p.z], n * 3); const k = p.t / p.life;
+      if (sys === fire) { const c = k < .12 ? [1, .97, .85] : k < .35 ? [1, .72, .25] : [1 - k * .6, .32 * (1 - k), .05]; const f = (1 - k) * 1.25; sys.col.set([c[0] * f, c[1] * f, c[2] * f], n * 3); }
+      else { const gcol = .35 + .3 * k, f = Math.min(1, (1 - k) * 1.6) * Math.min(1, p.t * 4); sys.col.set([gcol * f + .02, gcol * f + .02, gcol * f + .03], n * 3); }
+      n++; }
+    sys.g.setDrawRange(0, n); sys.g.attributes.position.needsUpdate = sys.g.attributes.color.needsUpdate = true;
+  }
+  const traj = runTrajectory();
+  const sampleTraj = t => { const P = traj.pts; let i = Math.min(P.length - 1, Math.max(0, Math.round(t / (P[1].t - P[0].t)))); return P[i]; };
+
+  /* launch timeline (s): 0–1.1 swing upright onto the pad · 1.1–2.6 countdown · 2.6 ignition · ascent · 8.6 reset */
+  const T_IGN = 2.6, T_END = 8.6;
+  let lastNow = performance.now(), shake = 0, mouseX = 0, mouseY = 0;
+  addEventListener('pointermove', e => { mouseX = e.clientX / innerWidth - .5; mouseY = e.clientY / innerHeight - .5; }, { passive: true });
+  const nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+
+  v.onFrame(now => {
+    const dt = Math.min(.05, (now - lastNow) / 1000); lastNow = now;
+    space.rotation.y += dt * .004;
+    // intro: parts fly in and assemble
+    if (state.introOn) { state.intro = Math.min(1, state.intro + dt / 2.6); if (state.intro >= 1) state.introOn = false; }
     const e = state.explode;
-    Object.values(groups).forEach(g => { g.position.z = g.userData.off * e; });
+    order.forEach((k, i) => {
+      const g = groups[k]; const loc = state.introOn ? Math.max(0, Math.min(1, state.intro * 1.75 - i * .075)) : 1;
+      const ez = 1 - Math.pow(1 - loc, 3), sign = i < 3 ? -1 : 1;
+      g.position.z = g.userData.off * e + (1 - ez) * sign * (1400 + i * 220);
+      g.rotation.z = (1 - ez) * (i % 2 ? 2.4 : -2.4);
+      g.position.x = (1 - ez) * (i % 2 ? 260 : -260);
+    });
     const xr = state.xray ? 1 : Math.min(1, e * 1.6); state.x = xr;
     tubeMats.forEach(m => { m.transparent = xr > 0.01; m.opacity = 1 - 0.85 * xr; m.depthWrite = xr < 0.5; });
+
+    // launch sequence
+    let calloutsOn = state.launch < 0 && !state.introOn;
+    if (state.launch >= 0) {
+      const t = state.launch += dt; controls.enabled = false;
+      const upr = Math.min(1, t / 1.1), ue = upr * upr * (3 - 2 * upr);
+      tilt.rotation.z = -1.22 * (1 - ue); tilt.rotation.y *= .9; tilt.rotation.x = 0;
+      pad.visible = true;
+      const ts = t - T_IGN; let alt = 0, vel = 0, thr = 0, st = t < 1.1 ? 'PAD' : 'ARMED';
+      if (ts >= 0) {
+        const s2 = sampleTraj(ts); alt = s2.h; vel = s2.v; thr = s2.F; st = ts < 0.29 ? 'IGNITION' : ts < 3.45 ? 'BOOST' : 'COAST';
+      }
+      // TVC: gimbal works against gusts (visual wiggle that dies away), rocket stays almost vertical
+      const gim = ts > 0 ? Math.sin(ts * 8.3) * 2.6 * Math.exp(-ts * .35) + Math.sin(ts * 3.1) * 1.1 : 0;
+      const gim2 = ts > 0 ? Math.cos(ts * 6.7) * 2.0 * Math.exp(-ts * .4) : 0;
+      tvc.setPose(gim, gim2);
+      tilt.rotation.z += ts > 0 ? -gim * .0035 : 0; tilt.rotation.x = ts > 0 ? gim2 * .003 : 0;
+      tilt.position.y = alt * 1000;
+      // exhaust
+      root.updateMatrixWorld(true);
+      nozW.set(0, 0, -505); root.localToWorld(nozW);
+      axisW.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion())).normalize();
+      const plume = axisW.clone().negate().applyAxisAngle(new THREE.Vector3(0, 0, 1), gim * Math.PI / 180 * 1.6).applyAxisAngle(new THREE.Vector3(1, 0, 0), gim2 * Math.PI / 180 * 1.6);
+      if (ts > -0.15 && thr > 0.5 || (ts > -0.15 && ts < 0.3)) {
+        const k = ts < 0.3 ? Math.max(.25, (ts + .15) / .45) : Math.min(1.2, thr / 15);
+        emit(fire, Math.round(70 * k), nozW, plume, 2600 * k + 400, 160, .32, 'f');
+        emit(smoke, Math.round((alt < 3 ? 22 : 8) * k), nozW, plume, 900 * k, 380, alt < 3 ? 3.2 : 2.4, 's');
+        nozzleLight.position.copy(nozW).addScaledVector(plume, 160); nozzleLight.intensity = (2.2e6 + Math.random() * 1.2e6) * k;
+        shake = Math.max(shake, (ts < 1.2 ? 16 : 7) * Math.min(1, k));
+      } else nozzleLight.intensity *= .85;
+      if (ts > -0.1 && ts < 0.6 && alt < .5) emit(smoke, 26, new THREE.Vector3(nozW.x, -505, nozW.z), new THREE.Vector3(0, .05, 0), 0, 2400, 2.6, 's');  // ground billow
+      // camera: swing to a low side shot, then chase the rocket
+      const tgt = new THREE.Vector3(0, Math.max(0, alt * 1000 - 200) + 120, 0);
+      const camWant = new THREE.Vector3(1250 + Math.min(alt, 30) * 40, -260 + Math.max(0, alt * 1000 - 600), 2300 + Math.min(alt, 40) * 90);
+      const follow = ts < 4.6 ? 1 : Math.max(0, 1 - (ts - 4.6) * .7);
+      if (follow < 1) { tgt.y = state.frozenY ?? tgt.y; camWant.y = state.frozenCY ?? camWant.y; } else { state.frozenY = tgt.y; state.frozenCY = camWant.y; }
+      controls.target.lerp(tgt, .14); camera.position.lerp(camWant, ts < 0 ? .05 : .14);
+      shake *= .9; camera.position.x += (Math.random() - .5) * shake; camera.position.y += (Math.random() - .5) * shake;
+      onLaunch && onLaunch({ t, ts, alt, vel, thr, st, gim: Math.hypot(gim, gim2), count: t >= 1.1 && t < T_IGN ? Math.ceil(T_IGN - t) : 0 });
+      if (t >= T_END) { // reset and re-assemble
+        state.launch = -1; tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, -1.22); pad.visible = false; tvc.setPose(0, 0);
+        state.intro = 0; state.introOn = true; state.frozenY = state.frozenCY = undefined;
+        camera.position.copy(home); controls.target.set(0, 0, 0); controls.enabled = true; onLaunch && onLaunch(null);
+      }
+    } else {
+      // idle: gentle parallax float
+      if (!state.spin) { tilt.rotation.x += ((mouseY * .18) - tilt.rotation.x) * .04; tilt.rotation.y += ((mouseX * .35) - tilt.rotation.y) * .04; }
+      else tilt.rotation.y += 0.004;
+      tilt.position.y = Math.sin(now / 1400) * 14;
+    }
+    stepSys(fire, dt, (p, d) => { p.x += p.vx * d; p.y += p.vy * d; p.z += p.vz * d; p.vx *= .985; p.vy *= .985; p.vz *= .985; });
+    stepSys(smoke, dt, (p, d) => { p.x += p.vx * d; p.y += p.vy * d + 60 * d; p.z += p.vz * d; p.vx *= .955; p.vy *= .955; p.vz *= .955; });
+
     // callouts
+    calloutsEl.style.opacity = linesEl.style.opacity = calloutsOn ? 1 : 0;
     const W = canvas.clientWidth, H = canvas.clientHeight;
     linesEl.setAttribute('viewBox', `0 0 ${W} ${H}`);
     const proj = (z, grp) => { tmp.set(0, 0, z + grp.position.z - 500); root.localToWorld(tmp); tmp.project(camera); return [(tmp.x + 1) / 2 * W, (1 - tmp.y) / 2 * H]; };
-    C.forEach(c => {
+    if (calloutsOn) C.forEach(c => {
       const g = groups[c.k]; const a = proj(c.z, g), b = proj(c.z + 60, g);
       let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.hypot(dx, dy) || 1; let nx = -dy / L, ny = dx / L; if (ny > 0) { nx = -nx; ny = -ny; }
       let lx = a[0] + nx * 170 * c.side, ly = a[1] + ny * 170 * c.side;
@@ -285,10 +424,10 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl }) {
       const left = lx < a[0];
       c.el.className = 'callout' + (left ? ' l' : '') + (c.k === active ? ' active' : '');
       c.el.style.left = (left ? lx - 210 : lx) + 'px'; c.el.style.top = (ly - 12) + 'px';
-      const col = c.k === active ? '#ff5a1f' : '#c5cad8';
+      const col = c.k === active ? '#ff5a1f' : 'rgba(170,180,220,.45)';
       c.line.setAttribute('x1', a[0]); c.line.setAttribute('y1', a[1]); c.line.setAttribute('x2', lx + (left ? 6 : -6)); c.line.setAttribute('y2', ly);
       c.line.setAttribute('stroke', col); c.line.setAttribute('stroke-width', c.k === active ? 1.6 : 1);
-      c.dot.setAttribute('cx', a[0]); c.dot.setAttribute('cy', a[1]); c.dot.setAttribute('fill', c.k === active ? '#ff5a1f' : '#fff'); c.dot.setAttribute('stroke', col); c.dot.setAttribute('stroke-width', 1.5);
+      c.dot.setAttribute('cx', a[0]); c.dot.setAttribute('cy', a[1]); c.dot.setAttribute('fill', c.k === active ? '#ff5a1f' : '#0b0f1f'); c.dot.setAttribute('stroke', c.k === active ? '#ff5a1f' : '#9aa6d8'); c.dot.setAttribute('stroke-width', 1.5);
     });
   });
   onReady && onReady();
@@ -296,7 +435,9 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl }) {
     setExplode: e => state.explode = e,
     toggleXray: () => (state.xray = !state.xray),
     toggleSpin: () => (state.spin = !state.spin),
-    reset: () => { camera.position.copy(home); controls.target.set(0, 0, 0); tilt.rotation.y = 0; },
+    reset: () => { if (state.launch >= 0) return; camera.position.copy(home); controls.target.set(0, 0, 0); tilt.rotation.set(0, 0, -1.22); state.intro = 0; state.introOn = true; },
+    launch: () => { if (state.launch >= 0) return false; state.explode = 0; state.xray = false; state.launch = 0; return true; },
+    get launching() { return state.launch >= 0; },
   };
 }
 
