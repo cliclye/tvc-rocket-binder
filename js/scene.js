@@ -69,7 +69,7 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bloom = false, bg =
   if (bloom) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.95, 0.55, 0.78);
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.9, 0.5, 1.15);
     composer.addPass(bloomPass); composer.addPass(new OutputPass());
   }
   scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d4c8, 0.7));
