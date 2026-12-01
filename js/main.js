@@ -34,7 +34,7 @@ const heroP = initHero($('#heroCanvas'), {
     const hud = $('#heroHud'), cnt = $('#heroCount'), stage = $('#heroStage');
     if (!st) { hud.classList.remove('on'); cnt.textContent = ''; stage.classList.remove('launching'); $('#launchBtn').classList.remove('busy'); return; }
     stage.classList.add('launching'); hud.classList.add('on');
-    const c = st.count ? String(st.count) : (st.ts > -0.1 && st.ts < 0.7 ? 'LIFTOFF' : '');
+    const c = st.count ? String(st.count) : (st.ts > -0.1 && st.ts < 0.7 ? 'LIFTOFF' : st.ts > 5.0 && st.ts < 6.4 ? 'APOGEE · 57 m' : '');
     if (cnt.dataset.v !== c) { cnt.dataset.v = c; cnt.textContent = c; cnt.classList.remove('pop'); void cnt.offsetWidth; if (c) cnt.classList.add('pop'); }
     const T = st.ts >= 0 ? `T+${st.ts.toFixed(2)}` : `T−${Math.max(0, -st.ts).toFixed(1)}`;
     hud.innerHTML = `<div class="hh-st">${st.st}</div><div class="hh-t">${T}<span>s</span></div>
@@ -49,6 +49,13 @@ heroP.then(h => {
   $('#spin').addEventListener('click', e => e.target.classList.toggle('on', h.toggleSpin()));
   $('#heroReset').addEventListener('click', () => { h.reset(); $('#explode').value = 0; h.setExplode(0); });
   $('#launchBtn').addEventListener('click', () => { $('#explode').value = 0; if (h.launch()) $('#launchBtn').classList.add('busy'); });
+  // scroll-to-explode: the rocket comes apart as you scroll out of the hero
+  const hero = $('#top');
+  addEventListener('scroll', () => {
+    if (h.launching) return;
+    const k = Math.max(0, Math.min(1, scrollY / (hero.offsetHeight * .7)));
+    h.setExplode(Math.max(+$('#explode').value, k * .85));
+  }, { passive: true });
 }).catch(err => { $('#heroLoading').textContent = '3D needs an internet connection for three.js (' + err.message + ')'; console.error(err); });
 loader(heroP);
 initFX();
@@ -92,9 +99,15 @@ initTVC($('#tvcCanvas')).then(tv => {
   function setMode(m) {
     mode = m; $$('#tvcMode button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
     const dim = m === 'links';
+    tv.setSteer && tv.setSteer(m === 'steer');
     ['outer', 'inner', 'motor', 'f15', 'servoA', 'servoB'].forEach(k => { const mt = tv.parts[k].material; mt.transparent = dim; mt.opacity = dim ? 0.15 : 1; mt.depthWrite = !dim; });
   }
   $$('#tvcMode button').forEach(b => b.addEventListener('click', () => { setMode(b.dataset.m); t0 = performance.now(); }));
+  $('#tvcCanvas').addEventListener('pointermove', e => {
+    if (mode !== 'steer') return;
+    const r = e.currentTarget.getBoundingClientRect();
+    ax.value = (((e.clientY - r.top) / r.height - .5) * -13).toFixed(1); ay.value = (((e.clientX - r.left) / r.width - .5) * 13).toFixed(1); update();
+  });
   tv.onFrame(t => {
     if (mode !== 'sweep') return;
     const s = (t - t0) / 1000;

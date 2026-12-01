@@ -457,7 +457,7 @@ export async function initTVC(canvas) {
   v.renderer.localClippingEnabled = true;
   cad.add(t);
   v.camera.position.set(190, 120, 230); v.controls.target.set(0, 0, 0);
-  return { setPose: tvc.setPose, parts: tvc.parts, onFrame: v.onFrame, tube: t };
+  return { setPose: tvc.setPose, parts: tvc.parts, onFrame: v.onFrame, tube: t, setSteer: on => { v.controls.enabled = !on; } };
 }
 
 /* ================================================================
