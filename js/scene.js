@@ -339,6 +339,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
 
   /* launch timeline (s): 0–1.1 swing upright onto the pad · 1.1–2.6 countdown · 2.6 ignition · ascent · 8.6 reset */
   const T_IGN = 2.6, T_END = 8.6;
+  window.__hero = { state, camera, controls, tilt };
   let lastNow = performance.now(), shake = 0, mouseX = 0, mouseY = 0;
   addEventListener('pointermove', e => { mouseX = e.clientX / innerWidth - .5; mouseY = e.clientY / innerHeight - .5; }, { passive: true });
   const nozW = new THREE.Vector3(), axisW = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
