@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { buildEasyTVC, buildBattery } from './board.js?v=20';
+import { buildEasyTVC, buildBattery } from './board.js?v=21';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { runTrajectory } from './sim.js?v=20';
+import { runTrajectory } from './sim.js?v=21';
 
 const D2R = Math.PI / 180;
 const loader = new STLLoader();

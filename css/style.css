@@ -309,7 +309,7 @@ table.data tr:hover td{background:#f0f2f7}
 /* big-word chapter cards: the word shrinks into place and the line fades up as you scroll through */
 .bigword{height:170vh;position:relative}
 .bw-pin{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
-.bw-pin h3{margin:0;font-size:clamp(72px,14vw,220px);font-weight:800;letter-spacing:-.055em;line-height:.9;
+.bw-pin h3{margin:0;padding:.04em .08em .16em;font-size:clamp(56px,11vw,190px);font-weight:800;letter-spacing:-.035em;line-height:1.05;white-space:nowrap;
   background:linear-gradient(180deg,var(--ink) 30%,#59607e);-webkit-background-clip:text;background-clip:text;color:transparent;
   transform:scale(calc(1.55 - .55 * min(1, var(--p,0) * 1.8)));opacity:calc(min(1, var(--p,0) * 3.2) * (1 - max(0, var(--p,0) - .82) * 5.5));will-change:transform,opacity}
 .bw-pin p{margin:26px 0 0;font-size:clamp(17px,1.6vw,22px);color:var(--ink2);max-width:560px;padding:0 24px;
