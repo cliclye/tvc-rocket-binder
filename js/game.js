@@ -1,7 +1,7 @@
 /* "Fly it yourself" — keep a finless, unstable rocket upright with the gimbal.
    Arcade physics: real inertia, lever arm and gimbal stop, aero instability scaled ×0.3 so a human can fly it.
    Autopilot runs the firmware PID (pid.c port) on the same model. */
-import { pidNew, pidUpdate, thrust as f15, BURN } from './sim.js?v=19';
+import { pidNew, pidUpdate, thrust as f15, BURN } from './sim.js?v=20';
 
 const D2R = Math.PI / 180, G = 9.80665;
 export function initGame(canvas, hud) {

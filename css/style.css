@@ -276,3 +276,51 @@ table.data tr:hover td{background:#f0f2f7}
 .topbar nav a{white-space:nowrap}
 @media (max-width:1200px){.topbar nav{gap:16px;font-size:13px}.topbar nav a[href="#iterations"],.topbar nav #printBtn{display:none}}
 @media (max-width:980px){.g-help{display:none}.hero-hud{transform:scale(.85);transform-origin:0 0}}
+
+/* ===== v20 — scroll story (pinned, scrubbed) + chapter interstitials ===== */
+.story{position:relative;height:720vh;background:#06080d;color:#f3f4f8}
+.story-pin{position:sticky;top:0;height:100vh;overflow:hidden;
+  background:radial-gradient(60% 70% at 66% 52%,#1b2236 0%,#0b0e17 55%,#06080d 100%)}
+.story-pin canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.story-copy{position:absolute;left:max(6vw,32px);top:0;bottom:0;width:min(470px,40vw);pointer-events:none}
+.beat{position:absolute;left:0;right:0;top:50%;margin-top:-150px;opacity:0;will-change:opacity,transform}
+.beat .kick{font:600 12px Inter,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:var(--acc);margin:0 0 14px}
+.beat h2{font-size:clamp(34px,4.4vw,62px);line-height:1.02;letter-spacing:-.035em;font-weight:800;margin:0 0 18px;color:#fff}
+.beat p{font-size:clamp(16px,1.3vw,19px);line-height:1.55;color:#aab0c4;margin:0;max-width:430px}
+.beat p i{color:#fff;font-style:normal}
+.bstats{display:flex;gap:30px;margin-top:28px;flex-wrap:wrap}
+.bstats b{display:block;font-size:clamp(22px,2vw,30px);font-weight:700;letter-spacing:-.02em;color:#fff}
+.bstats span{font-size:12px;color:#7d849b;letter-spacing:.04em}
+.bcta{display:flex;gap:12px;margin-top:30px;align-items:center;flex-wrap:wrap}
+.bcta .pill{background:transparent;color:#e8eaf2;border-color:#3a4058;text-decoration:none}
+.bcta .launch-btn{text-decoration:none}
+.story-rail{position:absolute;right:28px;top:50%;height:160px;margin-top:-80px;width:2px;background:rgba(255,255,255,.12);border-radius:2px;overflow:hidden}
+.story-rail i{position:absolute;inset:0;background:var(--acc);transform-origin:top;transform:scaleY(0)}
+.story-hint{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);font:600 11px Inter,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#7d849b}
+.story-hint::after{content:"";display:block;width:1px;height:34px;margin:10px auto 0;background:linear-gradient(#7d849b,transparent);animation:hintDrop 1.8s ease-in-out infinite}
+@keyframes hintDrop{0%{transform:scaleY(0);transform-origin:top}50%{transform:scaleY(1);transform-origin:top}51%{transform-origin:bottom}100%{transform:scaleY(0);transform-origin:bottom}}
+@media (max-width:820px){
+  .story-copy{left:22px;right:22px;width:auto;top:auto;bottom:0;height:50%}
+  .beat{top:auto;bottom:40px;margin-top:0}
+  .story-pin canvas{height:62%}
+  .story-rail{display:none}
+}
+
+/* big-word chapter cards: the word shrinks into place and the line fades up as you scroll through */
+.bigword{height:170vh;position:relative}
+.bw-pin{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.bw-pin h3{margin:0;font-size:clamp(72px,14vw,220px);font-weight:800;letter-spacing:-.055em;line-height:.9;
+  background:linear-gradient(180deg,var(--ink) 30%,#59607e);-webkit-background-clip:text;background-clip:text;color:transparent;
+  transform:scale(calc(1.55 - .55 * min(1, var(--p,0) * 1.8)));opacity:calc(min(1, var(--p,0) * 3.2) * (1 - max(0, var(--p,0) - .82) * 5.5));will-change:transform,opacity}
+.bw-pin p{margin:26px 0 0;font-size:clamp(17px,1.6vw,22px);color:var(--ink2);max-width:560px;padding:0 24px;
+  opacity:calc(min(1, max(0, var(--p,0) - .3) * 4) * (1 - max(0, var(--p,0) - .82) * 5.5));transform:translateY(calc((1 - min(1, max(0, var(--p,0) - .3) * 4)) * 24px))}
+.anchor{scroll-margin-top:0}
+@media (prefers-reduced-motion:reduce){.bw-pin h3,.bw-pin p{transform:none!important;opacity:1!important}}
+.topbar{transition:background .35s,border-color .35s}
+.topbar.dark{background:rgba(8,10,16,.72);border-bottom-color:rgba(255,255,255,.08)}
+.topbar.dark nav a,.topbar.dark .brand .b1,.topbar.dark .brand .b2{color:#e9ebf2}
+.topbar.dark .brand .sep{background:rgba(255,255,255,.2)}
+/* figures settle in with the scroll (scale + lift), not on a timer */
+.scrubviz{--e:min(1, calc(var(--p,1) * 2.6));transform:translate3d(0,calc((1 - var(--e)) * 60px),0) scale(calc(.93 + .07 * var(--e)));opacity:calc(.25 + .75 * var(--e));transform-origin:50% 0}
+.chapter .viz.sticky.scrubviz{transform-origin:50% 0}
+@media (max-width:700px){.topbar{gap:12px}.topbar .brand .b3,.topbar .brand .sep{display:none}.topbar nav{overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 85%,transparent);mask-image:linear-gradient(90deg,#000 85%,transparent)}.topbar nav::-webkit-scrollbar{display:none}}

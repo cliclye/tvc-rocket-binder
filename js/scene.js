@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { buildEasyTVC, buildBattery } from './board.js?v=19';
+import { buildEasyTVC, buildBattery } from './board.js?v=20';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { runTrajectory } from './sim.js?v=19';
+import { runTrajectory } from './sim.js?v=20';
 
 const D2R = Math.PI / 180;
 const loader = new STLLoader();
@@ -66,7 +66,7 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bg = null, shadows 
   if (shadows) {
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     d1.position.set(2600, 4200, 3200); d1.castShadow = true; d1.shadow.mapSize.set(2048, 2048);
-    Object.assign(d1.shadow.camera, { left: -2600, right: 2600, top: 2600, bottom: -2600, near: 500, far: 14000 }); d1.shadow.bias = -0.0004;
+    Object.assign(d1.shadow.camera, { left: -2600, right: 2600, top: 2600, bottom: -2600, near: 500, far: 14000 }); d1.shadow.bias = -0.0004; d1.shadow.normalBias = 1.5;
   }
   const d2 = new THREE.DirectionalLight(0xffffff, 0.6); d2.position.set(-600, -200, -400); scene.add(d2);
   const controls = new OrbitControls(camera, canvas);
@@ -89,7 +89,7 @@ function makeView(canvas, { fov = 30, near = 1, far = 20000, bg = null, shadows 
     renderer.render(scene, camera);
   }
   requestAnimationFrame(loop);
-  return { renderer, scene, camera, controls, onFrame: f => frameFns.push(f) };
+  return { renderer, scene, camera, controls, sun: d1, onFrame: f => frameFns.push(f) };
 }
 
 /* CAD frame (z up, mm) -> three (y up) */
@@ -176,12 +176,75 @@ async function buildTVC() {
   return { grp, parts, setPose };
 }
 
+/* ---------- motor flame cone (black-powder look); nozzle at z=0, tip at z=-1, scaled by (r, r, L) ---------- */
+function flameCone(U, r, L, col0, col1, alphaK, seed, segs = 36) {
+  const g = new THREE.CylinderGeometry(1, .02, 1, segs, 24, true); g.translate(0, -.5, 0); g.rotateX(Math.PI / 2);   // nozzle at z=0, tip at z=-1
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+    uniforms: { ...U, c0: { value: new THREE.Color(col0) }, c1: { value: new THREE.Color(col1) }, ak: { value: alphaK }, seed: { value: seed } },
+    vertexShader: `uniform float time, power, seed; varying float vL; varying vec3 vN, vV;
+      float h(float x){ return fract(sin(x) * 43758.5453); }
+      float n1(float x){ float i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(h(i), h(i + 1.), f); }
+      void main(){ vec3 p = position; float l = -p.z; vL = l;
+        float a = atan(p.y, p.x);
+        float prof = (.32 + .68 * sin(1.5708 * min(1., l * 3.2))) * pow(max(0., 1. - l), .55);   // teardrop: flares out of the nozzle, tapers to a tip
+        p.xy = vec2(cos(a), sin(a)) * prof;
+        float wob = (n1(l * 6. - time * 38. + seed) - .5) * .55 + (n1(a * 2. + l * 3. - time * 21. + seed * 3.) - .5) * .45;
+        p.xy *= 1. + wob * l * 1.2;                                     // ragged edge, worse toward the tip
+        p.z *= .8 + .4 * n1(time * 17. + seed * 7.);                   // length flicker
+        p.x += (n1(l * 2. - time * 9. + seed) - .5) * l * .18;          // tip lick
+        vec4 mv = modelViewMatrix * vec4(p, 1.); vV = normalize(-mv.xyz); vN = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 c0, c1; uniform float ak, power; varying float vL; varying vec3 vN, vV;
+      void main(){ float f = abs(dot(normalize(vN), normalize(vV)));
+        float edge = smoothstep(.0, .75, f);                            // soft silhouette, dense core
+        float a = edge * pow(1. - vL, 1.3) * smoothstep(0., .06, vL + .02) * ak * clamp(power, 0., 1.);
+        vec3 c = mix(c0, c1, smoothstep(0., .9, vL + (1. - f) * .35));
+        if (a < .01) discard; gl_FragColor = vec4(c * (1. + .6 * (1. - vL)), a); }` });
+  const mesh = new THREE.Mesh(g, m); mesh.scale.set(r, r, L); mesh.renderOrder = 3; mesh.frustumCulled = false; return mesh;
+}
+
+/* ---------- the V5.7 rocket from the CAD (shared by the hero and the scroll story) ---------- */
+async function buildRocket(cad) {
+  const groups = {}; const mk = (k, off) => { const gg = new THREE.Group(); gg.userData.off = off; groups[k] = gg; cad.add(gg); return gg; };
+  const tvcG = mk('tvc', -150), baffleG = mk('baffle', -80), lowerG = mk('lower', 0), avG = mk('avionics', 40),
+    batG = mk('battery', 120), coupG = mk('coupler', 210), upperG = mk('upper', 280), pistonG = mk('piston', 330),
+    chuteG = mk('chute', 400), noseG = mk('nose', 520);
+  const tubeMats = [];
+  const [tubeGeo, sledGeo, capGeo, tvc] = await Promise.all([loadSTL('tube'), loadSTL('sled57'), loadSTL('cap'), buildTVC()]);
+  const lower = stlMesh(tubeGeo, COL.kraft, { side: THREE.DoubleSide }); lowerG.add(lower); tubeMats.push(lower.material);
+  tvcG.add(tvc.grp);
+  baffleG.add(tube(37.0, 0.01, 124, 128, COL.black));
+  avG.add(stlMesh(sledGeo, COL.petg)); avG.add(stlMesh(capGeo, COL.petgDark)); avG.add(buildEasyTVC().group);
+  batG.add(tube(37.0, 33.5, 332, 336, COL.petg)); batG.add(tube(37.0, 33.5, 410, 414, COL.petg)); batG.add(box(8, 4, 82, 0, -31, 373, COL.petg)); batG.add(buildBattery());
+  [212, 416].forEach(z => {
+    const b = lathe([[0.01, 0], [5.5, 0], [5.5, 2], [3.5, 2], [3.5, 5], [5.5, 5], [5.5, 7], [0.01, 7]], COL.black, {}, 24);
+    b.rotation.y = Math.PI / 2; const h = new THREE.Group(); h.add(b); h.rotation.z = Math.PI / 4;
+    h.position.set(Math.cos(Math.PI / 4) * 38.1, Math.sin(Math.PI / 4) * 38.1, z); lowerG.add(h);
+  });
+  coupG.add(tube(37.15, 36.15, 417.2, 519.2, 0xa88560));
+  coupG.add(lathe([[0.01, 494.2], [36.0, 494.2], [36.0, 519.2], [29.3, 519.2], [29.3, 504.2], [0.01, 504.2]], 0x4a5560));
+  [-18, 18].forEach(y => { const w = tube(5, 3.65, 504.2, 516, 0x6c7780); w.position.y = y; coupG.add(w); });
+  const ub = new THREE.Mesh(new THREE.TorusGeometry(15.25, 2.2, 10, 30, Math.PI), mat(COL.steel, { metalness: .6, roughness: .3 })); ub.rotation.x = Math.PI / 2; ub.position.z = 519.2; coupG.add(ub);
+  const upper = tube(38.1, 37.21, 467.2, 880, COL.kraft); upperG.add(upper); tubeMats.push(upper.material);
+  pistonG.add(lathe([[35.6, 519.2], [37.0, 519.2], [37.0, 621.2], [0.01, 621.2], [0.01, 617.2], [35.6, 617.2]], COL.petg));
+  chuteG.add(lathe([[0.01, 627], [30, 627], [32, 640], [32, 730], [30, 743], [0.01, 743]], COL.chute));
+  chuteG.add(tube(32.6, 32.2, 632, 738, COL.nomex, { transparent: true, opacity: .55 }));
+  const kv = []; for (let i = 0; i <= 60; i++) { const z = 621 + i * 3.6; kv.push(new THREE.Vector3(Math.cos(i * .9) * 6 + (i < 35 ? 30 : 0), Math.sin(i * .9) * 6, z)); }
+  const kevPacked = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(kv), 200, 0.9, 6), mat(COL.kevlar)); chuteG.add(kevPacked);
+  const np = [[0.01, 830], [37.1, 830], [37.1, 880], [38.1, 880]];
+  for (let i = 1; i <= 30; i++) { const h = 117.6 * i / 30; np.push([Math.max(0.01, 38.1 * Math.sqrt(Math.max(0, 1 - (h / 117.6) ** 2))), 880 + h]); }
+  noseG.add(lathe(np, 0x2c3238));
+  const eye = new THREE.Mesh(new THREE.TorusGeometry(6, 1.6, 10, 24), mat(COL.steel, { metalness: .6, roughness: .3 })); eye.rotation.y = Math.PI / 2; eye.position.z = 822; noseG.add(eye);
+  return { groups, tubeMats, tvc, kevPacked, tvcG };
+}
+
 /* ================================================================
    HERO: whole rocket
    ================================================================ */
 export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch }) {
   const v = makeView(canvas, { fov: 30, near: 20, far: 900000, shadows: true });
-  const { scene, camera, controls, renderer } = v;
+  const { scene, camera, controls, renderer, sun } = v;
+  scene.add(sun.target);
 
   /* ---------- launch site: sky, field, tree line, pad + 1010 rail ---------- */
   const GROUND = -845;                                  // pad deflector top at -511, rocket tail at -505
@@ -238,36 +301,8 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
   const tilt = new THREE.Group(); scene.add(tilt);
   const root = cadRoot(); tilt.add(root);
   const cad = new THREE.Group(); cad.position.z = -500; root.add(cad);
-  const groups = {}; const mk = (k, off) => { const gg = new THREE.Group(); gg.userData.off = off; groups[k] = gg; cad.add(gg); return gg; };
-  const tvcG = mk('tvc', -150), baffleG = mk('baffle', -80), lowerG = mk('lower', 0), avG = mk('avionics', 40),
-    batG = mk('battery', 120), coupG = mk('coupler', 210), upperG = mk('upper', 280), pistonG = mk('piston', 330),
-    chuteG = mk('chute', 400), noseG = mk('nose', 520);
-  const tubeMats = [];
-  const [tubeGeo, sledGeo, capGeo, tvc] = await Promise.all([loadSTL('tube'), loadSTL('sled57'), loadSTL('cap'), buildTVC()]);
-  const lower = stlMesh(tubeGeo, COL.kraft, { side: THREE.DoubleSide }); lowerG.add(lower); tubeMats.push(lower.material);
-  tvcG.add(tvc.grp);
-  baffleG.add(tube(37.0, 0.01, 124, 128, COL.black));
-  avG.add(stlMesh(sledGeo, COL.petg)); avG.add(stlMesh(capGeo, COL.petgDark)); avG.add(buildEasyTVC().group);
-  batG.add(tube(37.0, 33.5, 332, 336, COL.petg)); batG.add(tube(37.0, 33.5, 410, 414, COL.petg)); batG.add(box(8, 4, 82, 0, -31, 373, COL.petg)); batG.add(buildBattery());
-  [212, 416].forEach(z => {
-    const b = lathe([[0.01, 0], [5.5, 0], [5.5, 2], [3.5, 2], [3.5, 5], [5.5, 5], [5.5, 7], [0.01, 7]], COL.black, {}, 24);
-    b.rotation.y = Math.PI / 2; const h = new THREE.Group(); h.add(b); h.rotation.z = Math.PI / 4;
-    h.position.set(Math.cos(Math.PI / 4) * 38.1, Math.sin(Math.PI / 4) * 38.1, z); lowerG.add(h);
-  });
-  coupG.add(tube(37.15, 36.15, 417.2, 519.2, 0xa88560));
-  coupG.add(lathe([[0.01, 494.2], [36.0, 494.2], [36.0, 519.2], [29.3, 519.2], [29.3, 504.2], [0.01, 504.2]], 0x4a5560));
-  [-18, 18].forEach(y => { const w = tube(5, 3.65, 504.2, 516, 0x6c7780); w.position.y = y; coupG.add(w); });
-  const ub = new THREE.Mesh(new THREE.TorusGeometry(15.25, 2.2, 10, 30, Math.PI), mat(COL.steel, { metalness: .6, roughness: .3 })); ub.rotation.x = Math.PI / 2; ub.position.z = 519.2; coupG.add(ub);
-  const upper = tube(38.1, 37.21, 467.2, 880, COL.kraft); upperG.add(upper); tubeMats.push(upper.material);
-  pistonG.add(lathe([[35.6, 519.2], [37.0, 519.2], [37.0, 621.2], [0.01, 621.2], [0.01, 617.2], [35.6, 617.2]], COL.petg));
-  chuteG.add(lathe([[0.01, 627], [30, 627], [32, 640], [32, 730], [30, 743], [0.01, 743]], COL.chute));
-  chuteG.add(tube(32.6, 32.2, 632, 738, COL.nomex, { transparent: true, opacity: .55 }));
-  const kv = []; for (let i = 0; i <= 60; i++) { const z = 621 + i * 3.6; kv.push(new THREE.Vector3(Math.cos(i * .9) * 6 + (i < 35 ? 30 : 0), Math.sin(i * .9) * 6, z)); }
-  const kevPacked = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(kv), 200, 0.9, 6), mat(COL.kevlar)); chuteG.add(kevPacked);
-  const np = [[0.01, 830], [37.1, 830], [37.1, 880], [38.1, 880]];
-  for (let i = 1; i <= 30; i++) { const h = 117.6 * i / 30; np.push([Math.max(0.01, 38.1 * Math.sqrt(Math.max(0, 1 - (h / 117.6) ** 2))), 880 + h]); }
-  noseG.add(lathe(np, 0x2c3238));
-  const eye = new THREE.Mesh(new THREE.TorusGeometry(6, 1.6, 10, 24), mat(COL.steel, { metalness: .6, roughness: .3 })); eye.rotation.y = Math.PI / 2; eye.position.z = 822; noseG.add(eye);
+  const { groups, tubeMats, tvc, kevPacked, tvcG } = await buildRocket(cad);
+  const setGimbal = (a, b) => { tvc.setPose(a, b); if (flameG) { flameG.matrix.copy(tvc.parts.motor.matrix); flameG.matrixWorldNeedsUpdate = true; } };
   tilt.traverse(o => { if (o.isMesh) o.castShadow = true; });
 
   // 30" canopy (body frame), shroud lines and the deployed Kevlar
@@ -355,8 +390,16 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
   }
   const smoke = particles(3600, false), fire = particles(700, false);
   const smokeCol = (k, col, j) => { const c = .9 - .14 * k; col[j] = c; col[j + 1] = c; col[j + 2] = c * 1.01; return Math.min(1, k * 8) * (1 - k) ** 1.4; };
-  const fireCol = (k, col, j) => { col[j] = 1; col[j + 1] = .8 - .42 * k; col[j + 2] = .38 - .3 * k; return .95 * (1 - k * k); };
+  const fireCol = (k, col, j) => { col[j] = 1; col[j + 1] = .86 - .5 * k; col[j + 2] = .45 - .4 * k; return 1 - k * k; };
   const flame = new THREE.PointLight(0xff9a40, 0, 3000, 1.6); scene.add(flame);
+
+  /* ---------- motor flame: two shader cones that ride on the gimbal ----------
+     Black-powder F15: short, bright yellow core at the nozzle, a ragged orange plume,
+     a flicker you can see, a few sparks. Length follows the real thrust curve. */
+  const flameU = { time: { value: 0 }, power: { value: 0 } };
+  const flameG = new THREE.Group(); flameG.matrixAutoUpdate = false;
+  const plume = flameCone(flameU, 23, 300, 0xffc457, 0xff4d0a, .8, 1.7), core = flameCone(flameU, 9, 95, 0xffffff, 0xffd060, 1, 4.1), glow = flameCone(flameU, 42, 200, 0xffa040, 0xff6a1a, .26, 8.3, 24);
+  [glow, plume, core].forEach(m => { m.position.z = -5; flameG.add(m); }); flameG.visible = false; tvcG.add(flameG);
 
   /* ---------- state + real trajectory ---------- */
   const state = { explode: 0, xray: false, x: 0, spin: false, launch: -1, speed: 1 };
@@ -377,11 +420,12 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
 
   function resetFlight() {
     state.launch = -1; drift = 0; ejectT = -1; landT = -1;
-    tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); tvc.setPose(0, 0);
+    tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); setGimbal(0, 0); flameG.visible = false;
     ['nose', 'piston', 'chute'].forEach(k => { groups[k].position.set(0, 0, 0); groups[k].visible = true; });
     canopy.visible = shrouds.visible = cord.visible = false; kevPacked.visible = true; canopy.position.set(0, 0, 0);
     smoke.clear(); fire.clear(); flame.intensity = 0;
-    camera.fov = fovNow = 30; camera.updateProjectionMatrix();
+    camera.fov = fovNow = 30; camera.near = 20; camera.updateProjectionMatrix();
+    sun.target.position.set(0, 0, 0); sun.position.set(2600, 4200, 3200);
     camera.position.copy(HOME_CAM); controls.target.copy(HOME_TGT); controls.enabled = true;
     controls.maxDistance = 9000; controls.maxPolarAngle = Math.PI * .56;
   }
@@ -414,7 +458,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
         const rz0 = -34 * Math.PI / 180, rx0 = 8 * Math.PI / 180, sway = Math.sin(ts * 1.9) * 3.5 * Math.PI / 180 * ke;
         rz = rz0 * (1 - ke) + sway; rx = rx0 * (1 - ke) + Math.cos(ts * 1.4) * 1.5 * Math.PI / 180 * ke;
       }
-      tvc.setPose(gimA, gimB);
+      setGimbal(gimA, gimB);
       if (alt > 0.02 || ejectT >= 0) drift += WIND * dt * (ejectT >= 0 ? 1 : .15);
       // ground contact after the descent: the body lands and tips over
       let y = alt * 1000;
@@ -422,6 +466,7 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       if (ts >= T_LAND - .02 && landT < 0) landT = ts;
       if (landT >= 0) { const k = Math.min(1, (ts - landT) / .9), kk = k * k; y = -340 + (-805 + 340) * kk; rz = -1.45 * kk; rx = 0; st = 'LANDED'; }
       tilt.position.set(drift, y, 0); tilt.rotation.set(rx, 0, rz);
+      sun.target.position.set(drift, Math.max(y, -400), 0); sun.position.set(drift + 2600, Math.max(y, -400) + 4200, 3200);
 
       // recovery hardware: nose pops, piston follows, canopy streams then inflates
       if (ejectT >= 0) {
@@ -449,12 +494,18 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       root.updateMatrixWorld(true);
       prevNoz.copy(nozW); nozW.set(0, 0, -505); root.localToWorld(nozW); if (ts < 0) prevNoz.copy(nozW);
       axisW.set(0, 0, 1).applyQuaternion(root.getWorldQuaternion(q)).normalize();
+      flameU.time.value = now / 1000;
       if (ts > -.05 && thr > .3) {
         const k = Math.min(1.3, thr / 14), d = axisW.clone().negate();
-        fire.emit(1500 * k, dt, nozW, d, 2600 + 600 * k, 110, .07, 95, 40, 1, prevNoz);
-        smoke.emit((alt < 1.5 ? 560 : 320) * k, dt, nozW, d, 900, 240, alt < 1.5 ? 5 : 6.5, 150, 1300, .42, prevNoz);
+        // flame cones: length/width follow thrust (F15 peaks ~25 N at 0.5 s, sustains ~13 N)
+        const pw = Math.min(1, thr / 4), Lk = .55 + .45 * Math.min(1.6, thr / 13), ign = Math.min(1, (ts + .05) / .12);
+        flameG.visible = true; flameU.power.value = pw * ign;
+        plume.scale.set(23 * Lk, 23 * Lk, 300 * Lk * ign); core.scale.set(9, 9, 95 * (.7 + .3 * Lk) * ign); glow.scale.set(42 * Lk, 42 * Lk, 200 * Lk * ign);
+        // sparks: black powder spits glowing grains
+        fire.emit(110 * k, dt, nozW, d, 5200, 900, .32, 16, 6, 1, prevNoz);
+        smoke.emit((alt < 1.5 ? 600 : 360) * k, dt, nozW, d, 900, 240, alt < 1.5 ? 5 : 7, 190, 1400, .5, prevNoz);
         flame.position.copy(nozW).addScaledVector(d, 120); flame.intensity = (5e5 + Math.random() * 2e5) * k;
-      } else flame.intensity = 0;
+      } else { flame.intensity = 0; if (flameG.visible) { flameU.power.value *= Math.exp(-dt * 30); if (flameU.power.value < .02) flameG.visible = false; } }
       if (ts > 3.4 && ts < 3.6) { tmp.set(0, 0, -400); cad.localToWorld(tmp); smoke.emit(500, dt, tmp, down.set(0, -.2, 0), 300, 500, 2.5, 120, 600, .45); note = 'BURNOUT · F15-0 FORWARD VENT'; }
       if (ts > -.05 && ts < .9) smoke.emit(260, dt, tmp.set(nozW.x, GROUND + 80, nozW.z), down.set(0, .1, 0), 0, 1600, 4.5, 300, 1800, .4);   // pad billow
 
@@ -462,14 +513,15 @@ export async function initHero(canvas, { onReady, calloutsEl, linesEl, onLaunch 
       const camK = Math.min(1, t / 2.6), ce = camK * camK * (3 - 2 * camK);
       const want = HOME_CAM.clone().lerp(SPECT, ce);
       camera.position.copy(want);
-      const frameH = ejectT >= 0 ? 6000 : ts > 0 ? 3400 : 2800;
+      const zk = Math.min(1, Math.max(0, (ts - .25) / 1.1)), frameH = ejectT >= 0 ? 6000 : ts > -.4 ? 1900 + 1500 * zk * zk * (3 - 2 * zk) : 2800;   // tight on the pad for ignition, then widen
       const focus = new THREE.Vector3(drift, y + (ejectT >= 0 ? 1500 : 0) + frameH * .06, 0);
       if (landT >= 0) focus.y = GROUND + 500;
       const lead = ts > 0 && landT < 0 ? vel * 1000 / 8 : 0;       // first-order lag of rate 8 → aim ahead by v/8
       controls.target.set(smooth(controls.target.x, focus.x, 8, dt), smooth(controls.target.y, ce < 1 ? lerp(HOME_TGT.y, focus.y, ce) : focus.y + lead, 8, dt), smooth(controls.target.z, 0, 8, dt));
       const dist = camera.position.distanceTo(controls.target);
       const wantFov = Math.max(3.2, Math.min(30, 2 * Math.atan(frameH / 2 / dist) * 180 / Math.PI));
-      fovNow = ce < 1 ? lerp(30, wantFov, ce) : smooth(fovNow, wantFov, 2.5, dt); camera.fov = fovNow; camera.updateProjectionMatrix();
+      fovNow = ce < 1 ? lerp(30, wantFov, ce) : smooth(fovNow, wantFov, 2.5, dt); camera.fov = fovNow;
+      camera.near = Math.max(20, dist * .25); camera.updateProjectionMatrix();   // keeps depth precision ≪ the 0.9 mm tube wall at 60 m (no z-fighting)
       onLaunch && onLaunch({ t, ts, st, alt, vel, thr, tilt: Math.hypot(rz, rx) * 180 / Math.PI, gim: Math.hypot(gimA, gimB), arm: Math.min(1, t / T_ARM), note, apo: traj.apo.h, tApo: T_APO, speed: state.speed });
       if (landT >= 0 && ts - landT > 3.2) { resetFlight(); onLaunch && onLaunch(null); }
     }
@@ -821,4 +873,80 @@ export async function initRecovery(canvas, { onStep } = {}) {
     resetCam() { userCam = false; },
     get t() { return state.t; }, get playing() { return state.playing; },
   };
+}
+
+/* ================================================================
+   STORY: pinned, scroll-scrubbed product tour (Apple-style).
+   Scroll position → one timeline p ∈ [0,1]; camera, pose, X-ray,
+   gimbal and separation are all pure functions of (smoothed) p.
+   ================================================================ */
+export async function initStory(canvas, { section, onProgress } = {}) {
+  const v = makeView(canvas, { fov: 26, near: 10, far: 40000 });
+  const { scene, camera, controls, renderer } = v;
+  controls.enabled = false; renderer.toneMappingExposure = 1.15;
+  const rim = new THREE.DirectionalLight(0x9fb6ff, 2.2); rim.position.set(-1600, 900, -2200); scene.add(rim);
+  const warm = new THREE.DirectionalLight(0xffc69a, 1.1); warm.position.set(1800, -400, 900); scene.add(warm);
+
+  const spin = new THREE.Group(), lay = new THREE.Group(); scene.add(spin); spin.add(lay);
+  const root = cadRoot(); lay.add(root);
+  const cad = new THREE.Group(); cad.position.z = -500; root.add(cad);
+  const { groups, tubeMats, tvc } = await buildRocket(cad);
+  const U = { time: { value: 0 }, power: { value: 0 } };
+  const fl = new THREE.Group(); fl.matrixAutoUpdate = false; groups.tvc.add(fl);
+  const fp = flameCone(U, 20, 260, 0xffc457, 0xff4d0a, .85, 2.3), fc = flameCone(U, 8, 85, 0xffffff, 0xffd060, 1, 5.1);
+  [fp, fc].forEach(m => { m.position.z = -5; fl.add(m); });
+  const pose = (a, b) => { tvc.setPose(a, b); fl.matrix.copy(tvc.parts.motor.matrix); fl.matrixWorldNeedsUpdate = true; };
+
+  // keyframes: camera azimuth/elevation (deg), distance + target height (mm), rocket lying (1) or standing (0), X-ray, separation
+  const K = [
+    { p: 0,   az: -38, el: 3,  d: 2500, ty: 0,    lay: 1, xr: 0,  ex: 0 },
+    { p: .13, az: -12, el: 6,  d: 2150, ty: 0,    lay: 1, xr: 0,  ex: 0 },
+    { p: .26, az: 22,  el: 7,  d: 2950, ty: 0,    lay: 0, xr: 0,  ex: 0 },
+    { p: .36, az: 38,  el: -10, d: 640, ty: -415, lay: 0, xr: 1,  ex: 0 },
+    { p: .47, az: 78,  el: -4, d: 560,  ty: -415, lay: 0, xr: 1,  ex: 0 },
+    { p: .56, az: 122, el: 5,  d: 470,  ty: -238, lay: 0, xr: 1,  ex: 0 },
+    { p: .65, az: 150, el: 8,  d: 520,  ty: -238, lay: 0, xr: 1,  ex: 0 },
+    { p: .74, az: 176, el: 9,  d: 3000, ty: 520,  lay: 0, xr: .45, ex: 1 },
+    { p: .84, az: 205, el: 9,  d: 3100, ty: 520,  lay: 0, xr: .3, ex: 1 },
+    { p: .93, az: 258, el: 4,  d: 3000, ty: 30,   lay: 0, xr: 0,  ex: 0 },
+    { p: 1,   az: 275, el: 4,  d: 3000, ty: 30,   lay: 0, xr: 0,  ex: 0 },
+  ];
+  const ease = x => x * x * (3 - 2 * x), lerp = (a, b, t) => a + (b - a) * t;
+  function at(p) {
+    let i = 0; while (i < K.length - 2 && p > K[i + 1].p) i++;
+    const a = K[i], b = K[i + 1], t = ease(Math.min(1, Math.max(0, (p - a.p) / (b.p - a.p)))), o = {};
+    for (const k of ['az', 'el', 'd', 'ty', 'lay', 'xr', 'ex']) o[k] = lerp(a[k], b[k], t);
+    return o;
+  }
+  const hl = { tvc: [.33, .5], avionics: [.53, .67], chute: [.71, .86] };
+  const gm = {}, gk = {};
+  Object.entries(groups).forEach(([k, g]) => { const set = new Set(); g.traverse(o => { if (o.isMesh && o.material.emissive) set.add(o.material); }); gm[k] = [...set]; gk[k] = 0; });
+  const glowOn = (k, v) => { if (Math.abs(v - gk[k]) < .01) return; gk[k] = v; gm[k].forEach(m => { m.emissive.setHex(0xff5a1f); m.emissiveIntensity = v * .35; }); };
+  const band = (p, a, b, f = .03) => Math.min(1, Math.max(0, (p - a) / f)) * Math.min(1, Math.max(0, (b - p) / f));
+
+  let pRaw = 0, p = 0, last = performance.now();
+  const readScroll = () => { const r = section.getBoundingClientRect(); pRaw = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); };
+  addEventListener('scroll', readScroll, { passive: true }); addEventListener('resize', readScroll); readScroll(); p = pRaw;
+  v.onFrame(now => {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    p += (pRaw - p) * (1 - Math.exp(-dt * 9));                       // inertial scrub, like a product page
+    const o = at(p);
+    lay.rotation.z = o.lay * Math.PI / 2; spin.rotation.y = now / 1000 * .05;
+    const az = o.az * D2R, el = o.el * D2R;
+    controls.target.set(0, o.ty, 0);
+    camera.position.set(Math.sin(az) * Math.cos(el) * o.d, o.ty + Math.sin(el) * o.d, Math.cos(az) * Math.cos(el) * o.d);
+    camera.near = Math.max(5, o.d * .2);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (w > h * 1.1) camera.setViewOffset(w, h, -w * .19, 0, w, h); else camera.clearViewOffset();   // subject sits right of the copy
+    camera.updateProjectionMatrix();
+    tubeMats.forEach(m => { m.transparent = o.xr > .01; m.opacity = 1 - .86 * o.xr; m.depthWrite = o.xr < .5; });
+    groups.nose.position.z = 470 * o.ex; groups.chute.position.z = 300 * o.ex; groups.piston.position.z = 150 * o.ex;
+    const g = band(p, .31, .5);
+    const u = (p - .31) / .19 * Math.PI * 2;
+    pose(6 * Math.sin(u * 1.5) * g, 6 * Math.sin(u * 1.5 + 1.2) * Math.sin(u * .5) * g);
+    U.time.value = now / 1000; U.power.value = g * .9; fl.visible = g > .01;
+    for (const k in groups) { const r = hl[k]; glowOn(k, r ? band(p, r[0], r[1], .04) : 0); }
+    onProgress && onProgress(p);
+  });
+  return { get p() { return p; } };
 }

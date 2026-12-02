@@ -1,7 +1,7 @@
-import { initHero, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=19';
-import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=19';
-import { initFX } from './fx.js?v=19';
-import { initGame } from './game.js?v=19';
+import { initHero, initStory, initTVC, initAvionics, initRecovery, REC_STEPS, REC_END } from './scene.js?v=20';
+import { runAttitude, runTrajectory, thrust, BURN } from './sim.js?v=20';
+import { initFX } from './fx.js?v=20';
+import { initGame } from './game.js?v=20';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -53,6 +53,29 @@ heroP.then(h => {
   $$('#launchSpeed button').forEach(b => b.addEventListener('click', () => { $$('#launchSpeed button').forEach(x => x.classList.toggle('on', x === b)); h.setSpeed(+b.dataset.s); }));
 }).catch(err => { $('#heroLoading').textContent = '3D needs an internet connection for three.js (' + err.message + ')'; console.error(err); });
 initFX();
+
+/* ===================== story: pinned scroll tour ===================== */
+(() => {
+  const sec = $('#story'); if (!sec) return;
+  const beats = $$('#story .beat').map(el => ({ el, a: +el.dataset.a, b: +el.dataset.b }));
+  const bar = $('#storyBar'), hint = $('#storyHint'), top = $('.topbar');
+  addEventListener('scroll', () => { const r = sec.getBoundingClientRect(); top.classList.toggle('dark', r.top < 40 && r.bottom > 40); }, { passive: true });
+  const render = p => {
+    for (const bt of beats) {
+      const span = bt.b - bt.a, fin = Math.min(1, Math.max(0, (p - bt.a) / (span * .22))), fout = bt.b > 1 ? 1 : Math.min(1, Math.max(0, (bt.b - p) / (span * .22)));
+      const o = Math.min(fin, fout), y = (1 - fin) * 40 - (1 - fout) * 40;
+      bt.el.style.opacity = o.toFixed(3); bt.el.style.transform = `translate3d(0,${y.toFixed(1)}px,0)`; bt.el.style.pointerEvents = o > .5 ? 'auto' : 'none';
+    }
+    bar.style.transform = `scaleY(${p.toFixed(4)})`;
+    const r = sec.getBoundingClientRect(); top.classList.toggle('dark', r.top < 40 && r.bottom > 40); hint.style.opacity = Math.max(0, 1 - p * 25).toFixed(2);
+  };
+  render(0);
+  // 3D loads lazily, just before the section comes into view
+  const io = new IntersectionObserver(es => { if (!es[0].isIntersecting) return; io.disconnect();
+    initStory($('#storyCanvas'), { section: sec, onProgress: render }).catch(err => console.error(err)); }, { rootMargin: '600px 0px' });
+  io.observe(sec);
+  $('#storyLaunch').addEventListener('click', e => { e.preventDefault(); scrollTo({ top: 0, behavior: 'smooth' }); setTimeout(() => $('#launchBtn').disabled || $('#launchBtn').click(), 700); });
+})();
 
 /* ===================== Fly it yourself ===================== */
 (() => {

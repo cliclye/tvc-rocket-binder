@@ -6,7 +6,7 @@
 <title>TVC Rocket V5.7 — Technical Binder</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,800;1,900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=19">
+<link rel="stylesheet" href="css/style.css?v=20">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -21,6 +21,7 @@
 <header class="topbar">
   <a class="brand" href="#top"><span class="b1">TVC</span><span class="b2">ROCKET</span><span class="sep"></span><span class="b3">V5.7 BINDER</span></a>
   <nav>
+    <a href="#story">Overview</a>
     <a href="#mechanical">Mechanical</a>
     <a href="#s-recovery">Ejection Animation</a>
     <a href="#s-game">Fly It</a>
@@ -62,6 +63,51 @@
   </div>
 </section>
 
+<!-- ============================ STORY (pinned, scroll-scrubbed) ============================ -->
+<section class="story" id="story">
+  <div class="story-pin">
+    <canvas id="storyCanvas"></canvas>
+    <div class="story-copy">
+      <div class="beat" data-a="0" data-b=".135">
+        <p class="kick">Meet V5.7</p>
+        <h2>One metre tall.<br>Not a single fin.</h2>
+        <p>A 76 mm kraft-tube airframe that has no business flying straight. It does anyway, because the motor steers.</p>
+      </div>
+      <div class="beat" data-a=".15" data-b=".285">
+        <p class="kick">Unstable by design</p>
+        <h2>−6.8 calibers.</h2>
+        <p>The centre of pressure sits half a metre <i>ahead</i> of the centre of gravity. Left alone, it would turn sideways within a fraction of a second.</p>
+      </div>
+      <div class="beat" data-a=".31" data-b=".49">
+        <p class="kick">Thrust vector control</p>
+        <h2>It flies by pointing the motor.</h2>
+        <p>A two-axis printed gimbal swings the F15 ±6°, driven by two MG90D metal-gear servos through printed pushrods.</p>
+        <div class="bstats"><div><b>±6°</b><span>two axes</span></div><div><b>200 Hz</b><span>PID loop</span></div><div><b>18 / 2.2 / 2.0</b><span>KP / KI / KD</span></div></div>
+      </div>
+      <div class="beat" data-a=".52" data-b=".67">
+        <p class="kick">Avionics</p>
+        <h2>The brain is the size of a card.</h2>
+        <p>EasyTVC: an STM32F405 reading a BMI088 IMU and a barometer, logging to flash, firing the pyro channels. A XIAO ESP32-C3 rides along as the radio.</p>
+        <div class="bstats"><div><b>168 MHz</b><span>Cortex-M4F</span></div><div><b>6-axis</b><span>BMI088 IMU</span></div><div><b>2S</b><span>450 mAh LiPo</span></div></div>
+      </div>
+      <div class="beat" data-a=".70" data-b=".86">
+        <p class="kick">Recovery</p>
+        <h2>Then it brings itself home.</h2>
+        <p>At apogee a black-powder charge pressurises the bay. A printed piston shoves the Nomex-wrapped 30″ chute out behind the nose cone.</p>
+        <div class="bstats"><div><b>30″</b><span>nylon canopy</span></div><div><b>6.3 m/s</b><span>descent</span></div></div>
+      </div>
+      <div class="beat" data-a=".89" data-b="1.01">
+        <p class="kick">V5.7, assembled</p>
+        <h2>57 metres.<br>Every one of them steered.</h2>
+        <div class="bstats"><div><b>964 g</b><span>liftoff</span></div><div><b>F15-0</b><span>Estes motor</span></div><div><b>5.6 s</b><span>to apogee</span></div></div>
+        <div class="bcta"><a class="launch-btn" href="#top" id="storyLaunch">Watch it launch</a><a class="pill" href="#mechanical">Open the binder</a></div>
+      </div>
+    </div>
+    <div class="story-rail"><i id="storyBar"></i></div>
+    <div class="story-hint" id="storyHint">Scroll</div>
+  </div>
+</section>
+
 <!-- ============================ INDEX ============================ -->
 <section class="index wrap">
   <div class="idx-group" id="idx"></div>
@@ -69,6 +115,7 @@
 
 <!-- ============================ MECHANICAL ============================ -->
 <div id="mechanical" class="anchor"></div>
+<section class="bigword" data-scrub="pin"><div class="bw-pin"><h3>Built.</h3><p>Airframe, gimbal, avionics, recovery — every part from the V5.7 CAD.</p></div></section>
 
 <section class="chapter wrap" id="s-airframe">
   <div class="viz sticky">
@@ -213,6 +260,7 @@
 
 <!-- ============================ SOFTWARE ============================ -->
 <div id="software" class="anchor"></div>
+<section class="bigword" data-scrub="pin"><div class="bw-pin"><h3>Programmed.</h3><p>The flight firmware, line by line, and a loop you can tune yourself.</p></div></section>
 
 <section class="chapter wrap" id="s-arch">
   <div class="viz sticky"><div id="archDiagram" class="diagram"></div><div class="hint">Click a block for details.</div><div class="readout" id="archInfo"></div></div>
@@ -306,6 +354,7 @@
 
 <!-- ============================ ANALYSIS ============================ -->
 <div id="analysis" class="anchor"></div>
+<section class="bigword" data-scrub="pin"><div class="bw-pin"><h3>Proven.</h3><p>Trajectory, motor trade study, mass and stability.</p></div></section>
 
 <section class="chapter wrap full" id="s-traj">
   <div class="copy wide">
@@ -355,6 +404,7 @@
 
 <!-- ============================ ITERATIONS ============================ -->
 <div id="iterations" class="anchor"></div>
+<section class="bigword" data-scrub="pin"><div class="bw-pin"><h3>Iterated.</h3><p>Every version that led here, and what is left before first flight.</p></div></section>
 
 <section class="chapter wrap full" id="s-iter">
   <div class="copy wide">
@@ -379,6 +429,6 @@
 <footer class="foot wrap">TVC Rocket · technical binder generated from ~/Rocket (CAD V5.7, EasyTVC-Firmware, OpenRocket, build notes) · Nov 2026</footer>
 
 <div class="tooltip" id="tip"></div>
-<script type="module" src="js/main.js?v=19"></script>
+<script type="module" src="js/main.js?v=20"></script>
 </body>
 </html>
